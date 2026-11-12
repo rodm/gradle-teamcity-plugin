@@ -20,8 +20,11 @@ import org.gradle.api.Project
 import org.gradle.api.internal.project.ProjectInternal
 import org.gradle.api.plugins.ExtensionAware
 import org.gradle.initialization.GradlePropertiesController
+import org.gradle.kotlin.dsl.create
+import org.gradle.kotlin.dsl.register
 import org.gradle.testfixtures.ProjectBuilder
 import org.hamcrest.CoreMatchers.equalTo
+import org.hamcrest.CoreMatchers.instanceOf
 import org.hamcrest.MatcherAssert.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -161,6 +164,34 @@ class EnvironmentsKotlinTest {
 
         val environment = teamcity.environments.named("test").get()
         assertThat(environment.version as String, equalTo("2020.1"))
+    }
+
+    @Test
+    fun `extend kotlin dsl by supporting create with type`() {
+        teamcity {
+            environments {
+                create<DockerTeamCityEnvironment>("test") {
+                    version = "2026.2"
+                }
+            }
+        }
+
+        val environment = teamcity.environments.named("test").get()
+        assertThat(environment, instanceOf(DockerTeamCityEnvironment::class.java))
+    }
+
+    @Test
+    fun `extend kotlin dsl by supporting register with type`() {
+        teamcity {
+            environments {
+                register<DockerTeamCityEnvironment>("test") {
+                    version = "2026.2"
+                }
+            }
+        }
+
+        val environment = teamcity.environments.named("test").get()
+        assertThat(environment, instanceOf(DockerTeamCityEnvironment::class.java))
     }
 
     @Test
