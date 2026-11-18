@@ -15,16 +15,16 @@
  */
 package com.github.rodm.teamcity.internal;
 
-import org.gradle.api.Task;
+import com.github.rodm.teamcity.tasks.ValidatePlugin;
 import org.xml.sax.ErrorHandler;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
 
 public class PluginDescriptorErrorHandler implements ErrorHandler {
 
-    private final Task task;
+    private final ValidatePlugin task;
 
-    public PluginDescriptorErrorHandler(Task task) {
+    public PluginDescriptorErrorHandler(ValidatePlugin task) {
         this.task = task;
     }
 
@@ -44,6 +44,6 @@ public class PluginDescriptorErrorHandler implements ErrorHandler {
     }
 
     private void outputMessage(SAXParseException exception) {
-        task.getLogger().warn(task.getPath() + ": Plugin descriptor is invalid: " + exception.getMessage());
+        task.getProblems().add("Plugin descriptor is invalid: " + exception.getMessage());
     }
 }

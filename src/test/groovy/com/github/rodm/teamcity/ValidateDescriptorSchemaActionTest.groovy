@@ -16,39 +16,36 @@
 
 package com.github.rodm.teamcity
 
-import com.github.rodm.teamcity.internal.AbstractPluginTask
 import com.github.rodm.teamcity.internal.PluginDescriptorValidationAction
+import com.github.rodm.teamcity.tasks.ValidatePlugin
 import org.gradle.api.Action
 import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.api.io.TempDir
 
+import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+
 import static org.hamcrest.CoreMatchers.containsString
+import static org.hamcrest.CoreMatchers.hasItem
 import static org.hamcrest.CoreMatchers.not
 import static org.hamcrest.MatcherAssert.assertThat
 
 @SuppressWarnings('ConfigurationAvoidance')
 class ValidateDescriptorSchemaActionTest {
 
-    private final ResettableOutputEventListener outputEventListener = new ResettableOutputEventListener()
-
-    @RegisterExtension
-    public final ConfigureLogging logging = new ConfigureLogging(outputEventListener)
-
     private Project project
-    private AbstractPluginTask stubTask
+    private ValidatePlugin validateTask
     private File descriptorFile
-
-    static abstract class DummyPluginTask extends AbstractPluginTask {}
 
     @BeforeEach
     void setup(@TempDir File projectDir) {
         project = ProjectBuilder.builder().withProjectDir(projectDir).build()
-        stubTask = project.tasks.create('dummy', DummyPluginTask)
+        validateTask = project.tasks.create('validatePlugin', ValidatePlugin)
 
         descriptorFile = project.file('teamcity-plugin.xml')
         descriptorFile << '''<?xml version="1.0" encoding="UTF-8"?>
@@ -56,8 +53,8 @@ class ValidateDescriptorSchemaActionTest {
             <info>
                 <name>name</name>
                 <display-name>display name</display-name>
-                <description>plugin description</description>
                 <version>version</version>
+                <description>plugin description</description>
                 <vendor>
                     <name>vendor name</name>
                     <url>http://example.com</url>
@@ -66,11 +63,29 @@ class ValidateDescriptorSchemaActionTest {
             <deployment allow-runtime-reload='true' node-responsibilities-aware='true'/>
         </teamcity-plugin>
         '''
-        stubTask.descriptor.set(descriptorFile)
+        def pluginFile = project.file('plugin.jar')
+        createJar(pluginFile.toPath(), descriptorFile)
+        validateTask.getInputFile().set(pluginFile)
+    }
+
+    private static void createJar(Path jarPath, File descriptorFile) {
+        jarPath.toFile().parentFile.mkdirs()
+        JarOutputStream jos = new JarOutputStream(new FileOutputStream(jarPath.toFile()))
+        JarEntry entry = new JarEntry(descriptorFile.name)
+        jos.putNextEntry(entry)
+        descriptorFile.withInputStream { input ->
+            jos << input
+        }
+        jos.closeEntry()
+        jos.close()
     }
 
     private static validationAction(String schema) {
         new PluginDescriptorValidationAction(schema)
+    }
+
+    private static String warningFor(String attribute, String element) {
+        return String.format("Attribute '%s' is not allowed to appear in element '%s'", attribute, element)
     }
 
     @Test
@@ -78,9 +93,9 @@ class ValidateDescriptorSchemaActionTest {
         def schema = 'teamcity-server-plugin-descriptor.xsd'
         Action<Task> validationAction = validationAction(schema)
 
-        validationAction.execute(stubTask)
+        validationAction.execute(validateTask)
 
-        assertThat(outputEventListener.toString(), containsString(warningFor('allow-runtime-reload', 'deployment')))
+        assertThat(validateTask.problems, hasItem(containsString(warningFor('allow-runtime-reload', 'deployment'))))
     }
 
     @Test
@@ -88,9 +103,9 @@ class ValidateDescriptorSchemaActionTest {
         def schema = '2018.2/teamcity-server-plugin-descriptor.xsd'
         Action<Task> validationAction = validationAction(schema)
 
-        validationAction.execute(stubTask)
+        validationAction.execute(validateTask)
 
-        assertThat(outputEventListener.toString(), not(containsString(warningFor('allow-runtime-reload', 'deployment'))))
+        assertThat(validateTask.problems, not(hasItem(containsString(warningFor('allow-runtime-reload', 'deployment')))))
     }
 
     @Test
@@ -98,9 +113,9 @@ class ValidateDescriptorSchemaActionTest {
         def schema = 'teamcity-server-plugin-descriptor.xsd'
         Action<Task> validationAction = validationAction(schema)
 
-        validationAction.execute(stubTask)
+        validationAction.execute(validateTask)
 
-        assertThat(outputEventListener.toString(), containsString(warningFor('node-responsibilities-aware', 'deployment')))
+        assertThat(validateTask.problems, hasItem(containsString(warningFor('node-responsibilities-aware', 'deployment'))))
     }
 
     @Test
@@ -108,12 +123,8 @@ class ValidateDescriptorSchemaActionTest {
         def schema = '2020.1/teamcity-server-plugin-descriptor.xsd'
         Action<Task> validationAction = validationAction(schema)
 
-        validationAction.execute(stubTask)
+        validationAction.execute(validateTask)
 
-        assertThat(outputEventListener.toString(), not(containsString(warningFor('node-responsibilities-aware', 'deployment'))))
-    }
-
-    private static String warningFor(String attribute, String element) {
-        return String.format("Attribute '%s' is not allowed to appear in element '%s'", attribute, element)
+        assertThat(validateTask.problems, not(hasItem(containsString(warningFor('node-responsibilities-aware', 'deployment')))))
     }
 }

@@ -22,6 +22,7 @@ import com.github.rodm.teamcity.internal.PluginExecutableFilesValidationAction;
 import com.github.rodm.teamcity.tasks.AgentPlugin;
 import com.github.rodm.teamcity.tasks.GenerateAgentPluginDescriptor;
 import com.github.rodm.teamcity.tasks.ProcessDescriptor;
+import com.github.rodm.teamcity.tasks.ValidatePlugin;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -51,6 +52,7 @@ import static org.gradle.api.plugins.JavaPlugin.JAR_TASK_NAME;
 import static org.gradle.api.plugins.JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME;
 import static org.gradle.api.plugins.JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME;
 import static org.gradle.language.base.plugins.LifecycleBasePlugin.ASSEMBLE_TASK_NAME;
+import static org.gradle.language.base.plugins.LifecycleBasePlugin.CHECK_TASK_NAME;
 
 public class TeamCityAgentPlugin implements Plugin<Project> {
 
@@ -61,6 +63,7 @@ public class TeamCityAgentPlugin implements Plugin<Project> {
     public static final String PROCESS_AGENT_DESCRIPTOR_TASK_NAME = "processAgentDescriptor";
     public static final String GENERATE_AGENT_DESCRIPTOR_TASK_NAME = "generateAgentDescriptor";
     public static final String AGENT_PLUGIN_TASK_NAME = "agentPlugin";
+    public static final String VALIDATE_PLUGIN_TASK_NAME = "validateAgentPlugin";
 
     public void apply(final Project project) {
         PluginManager plugins = project.getPluginManager();
@@ -121,8 +124,6 @@ public class TeamCityAgentPlugin implements Plugin<Project> {
         });
 
         tasks.withType(AgentPlugin.class).configureEach(task -> {
-            String schemaPath = getSchemaPath(extension.getVersion(), extension.getAllowSnapshotVersions());
-            task.doLast(new PluginDescriptorValidationAction(schemaPath));
             Set<FileCopyDetails> files = new LinkedHashSet<>();
             task.filesMatching("**/*", new FileCollectorAction(files));
             task.doLast(new PluginExecutableFilesValidationAction(files));
@@ -138,6 +139,15 @@ public class TeamCityAgentPlugin implements Plugin<Project> {
 
         tasks.named(AGENT_PLUGIN_TASK_NAME, Zip.class, task ->
             configurePluginArchiveTask(task, agent.getArchiveName()));
+
+        TaskProvider<ValidatePlugin> validateTask = tasks.register(VALIDATE_PLUGIN_TASK_NAME, ValidatePlugin.class, task -> {
+            String schemaPath = getSchemaPath(extension.getVersion(), extension.getAllowSnapshotVersions());
+            task.doFirst(new PluginDescriptorValidationAction(schemaPath));
+            task.getValidationMode().set(extension.getValidateBeanDefinition());
+            task.getInputFile().set(packagePlugin.get().getArchiveFile());
+            task.getOutputFile().set(project.getLayout().getBuildDirectory().file("reports/plugin-development/validation-report.txt"));
+        });
+        tasks.named(CHECK_TASK_NAME, task -> task.dependsOn(validateTask));
     }
 
     private static String getSchemaPath(String version, boolean allowSnapshots) {

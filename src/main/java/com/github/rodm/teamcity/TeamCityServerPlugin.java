@@ -25,6 +25,7 @@ import com.github.rodm.teamcity.tasks.ProcessDescriptor;
 import com.github.rodm.teamcity.tasks.PublishPlugin;
 import com.github.rodm.teamcity.tasks.ServerPlugin;
 import com.github.rodm.teamcity.tasks.SignPlugin;
+import com.github.rodm.teamcity.tasks.ValidatePlugin;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -58,6 +59,7 @@ import static org.gradle.api.plugins.JavaPlugin.JAR_TASK_NAME;
 import static org.gradle.api.plugins.JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME;
 import static org.gradle.api.plugins.JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME;
 import static org.gradle.language.base.plugins.LifecycleBasePlugin.ASSEMBLE_TASK_NAME;
+import static org.gradle.language.base.plugins.LifecycleBasePlugin.CHECK_TASK_NAME;
 
 public class TeamCityServerPlugin implements Plugin<Project> {
 
@@ -70,6 +72,7 @@ public class TeamCityServerPlugin implements Plugin<Project> {
     public static final String SERVER_PLUGIN_TASK_NAME = "serverPlugin";
     public static final String PUBLISH_PLUGIN_TASK_NAME = "publishPlugin";
     public static final String SIGN_PLUGIN_TASK_NAME = "signPlugin";
+    public static final String VALIDATE_PLUGIN_TASK_NAME = "validateServerPlugin";
 
     private static final String MARKETPLACE_CONFIGURATION_NAME = "marketplace";
     private static final String BUILD_SERVER_RESOURCES_PATH = "buildServerResources";
@@ -162,8 +165,6 @@ public class TeamCityServerPlugin implements Plugin<Project> {
         });
 
         tasks.withType(ServerPlugin.class).configureEach(task -> {
-            String schemaPath = getSchemaPath(extension.getVersion(), extension.getAllowSnapshotVersions());
-            task.doLast(new PluginDescriptorValidationAction(schemaPath));
             task.doLast(new PluginDescriptorContentsValidationAction());
         });
 
@@ -173,6 +174,15 @@ public class TeamCityServerPlugin implements Plugin<Project> {
 
         tasks.named(SERVER_PLUGIN_TASK_NAME, Zip.class, task ->
             configurePluginArchiveTask(task, server.getArchiveName()));
+
+        TaskProvider<ValidatePlugin> validateTask = tasks.register(VALIDATE_PLUGIN_TASK_NAME, ValidatePlugin.class, task -> {
+            String schemaPath = getSchemaPath(extension.getVersion(), extension.getAllowSnapshotVersions());
+            task.doFirst(new PluginDescriptorValidationAction(schemaPath));
+            task.getValidationMode().set(extension.getValidateBeanDefinition());
+            task.getInputFile().set(packagePlugin.get().getArchiveFile());
+            task.getOutputFile().set(project.getLayout().getBuildDirectory().file("reports/plugin-development/validation-report.txt"));
+        });
+        tasks.named(CHECK_TASK_NAME, task -> task.dependsOn(validateTask));
     }
 
     private static String getSchemaPath(String version, boolean allowSnapshots) {
