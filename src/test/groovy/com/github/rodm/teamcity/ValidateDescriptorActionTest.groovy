@@ -16,44 +16,59 @@
 
 package com.github.rodm.teamcity
 
-import com.github.rodm.teamcity.internal.AbstractPluginTask
 import com.github.rodm.teamcity.internal.PluginDescriptorContentsValidationAction
+import com.github.rodm.teamcity.tasks.ValidatePlugin
 import org.gradle.api.Action
 import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.api.io.TempDir
 
-import static com.github.rodm.teamcity.internal.PluginDescriptorContentsValidationAction.EMPTY_VALUE_WARNING_MESSAGE
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
 import static org.hamcrest.CoreMatchers.containsString
+import static org.hamcrest.CoreMatchers.hasItem
 import static org.hamcrest.CoreMatchers.not
 import static org.hamcrest.MatcherAssert.assertThat
 
 @SuppressWarnings(['ConfigurationAvoidance', 'GroovyAccessibility'])
 class ValidateDescriptorActionTest {
 
-    private static final String EMPTY_VALUE_WARNING = EMPTY_VALUE_WARNING_MESSAGE.substring(4)
+    private static final String EMPTY_VALUE_WARNING = PluginDescriptorContentsValidationAction.EMPTY_VALUE_WARNING_MESSAGE
 
-    private final ResettableOutputEventListener outputEventListener = new ResettableOutputEventListener()
-
-    @RegisterExtension
-    public final ConfigureLogging logging = new ConfigureLogging(outputEventListener)
+    @TempDir
+    File projectDir
 
     private Project project
+    private File pluginFile
     private File descriptorFile
-    private AbstractPluginTask stubTask
+    private ValidatePlugin validateTask
 
-    static abstract class DummyPluginTask extends AbstractPluginTask {}
+    private static void createPluginArchive(File file, File descriptor, String... paths) {
+        file.parentFile.mkdirs()
+        ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(file))
+        zos.putNextEntry(new ZipEntry(descriptor.name))
+        descriptor.withInputStream {input ->
+            zos << input
+        }
+        zos.closeEntry()
+        for (String path : paths) {
+            zos.putNextEntry(new ZipEntry(path))
+            zos.closeEntry()
+        }
+        zos.close()
+    }
 
     @BeforeEach
-    void setup(@TempDir File projectDir) {
+    void setup() {
         project = ProjectBuilder.builder().withProjectDir(projectDir).build()
+        pluginFile = project.file('plugin.zip')
         descriptorFile = project.file('teamcity-plugin.xml')
-        stubTask = project.tasks.create('dummy', DummyPluginTask)
-        stubTask.descriptor.set(descriptorFile)
+        validateTask = project.tasks.create('validatePlugin', ValidatePlugin)
+        validateTask.getInputFile().set(pluginFile)
     }
 
     static private PluginDescriptorContentsValidationAction validationAction() {
@@ -74,14 +89,15 @@ class ValidateDescriptorActionTest {
             </info>
         </teamcity-plugin>
         '''
+        createPluginArchive(pluginFile, descriptorFile)
+
         Action<Task> validationAction = validationAction()
+        validationAction.execute(validateTask)
 
-        validationAction.execute(stubTask)
-
-        assertThat(outputEventListener.toString(), containsString(warningFor('name')))
-        assertThat(outputEventListener.toString(), containsString(warningFor('display name')))
-        assertThat(outputEventListener.toString(), containsString(warningFor('version')))
-        assertThat(outputEventListener.toString(), containsString(warningFor('vendor name')))
+        assertThat(validateTask.problems, hasItem(containsString(warningFor('name'))))
+        assertThat(validateTask.problems, hasItem(containsString(warningFor('display name'))))
+        assertThat(validateTask.problems, hasItem(containsString(warningFor('version'))))
+        assertThat(validateTask.problems, hasItem(containsString(warningFor('vendor name'))))
     }
 
     @Test
@@ -100,12 +116,13 @@ class ValidateDescriptorActionTest {
             </info>
         </teamcity-plugin>
         '''
+        createPluginArchive(pluginFile, descriptorFile)
 
         Action<Task> validationAction = validationAction()
-        validationAction.execute(stubTask)
+        validationAction.execute(validateTask)
 
-        assertThat(outputEventListener.toString(), containsString(warningFor('description')))
-        assertThat(outputEventListener.toString(), containsString(warningFor('vendor url')))
+        assertThat(validateTask.problems, hasItem(containsString(warningFor('description'))))
+        assertThat(validateTask.problems, hasItem(containsString(warningFor('vendor url'))))
     }
 
     @Test
@@ -124,20 +141,20 @@ class ValidateDescriptorActionTest {
             </info>
         </teamcity-plugin>
         '''
+        createPluginArchive(pluginFile, descriptorFile)
+
         Action<Task> validationAction = validationAction()
-        outputEventListener.reset()
+        validationAction.execute(validateTask)
 
-        validationAction.execute(stubTask)
-
-        assertThat(outputEventListener.toString(), not(containsString(warningFor('name'))))
-        assertThat(outputEventListener.toString(), not(containsString(warningFor('display name'))))
-        assertThat(outputEventListener.toString(), not(containsString(warningFor('version'))))
-        assertThat(outputEventListener.toString(), not(containsString(warningFor('vendor name'))))
-        assertThat(outputEventListener.toString(), not(containsString(warningFor('description'))))
-        assertThat(outputEventListener.toString(), not(containsString(warningFor('vendor url'))))
+        assertThat(validateTask.problems, not(hasItem(containsString(warningFor('name')))))
+        assertThat(validateTask.problems, not(hasItem(containsString(warningFor('display name')))))
+        assertThat(validateTask.problems, not(hasItem(containsString(warningFor('version')))))
+        assertThat(validateTask.problems, not(hasItem(containsString(warningFor('vendor name')))))
+        assertThat(validateTask.problems, not(hasItem(containsString(warningFor('description')))))
+        assertThat(validateTask.problems, not(hasItem(containsString(warningFor('vendor url')))))
     }
 
     private static String warningFor(String name) {
-        return EMPTY_VALUE_WARNING.replace("{}", name)
+        return String.format(EMPTY_VALUE_WARNING, name)
     }
 }

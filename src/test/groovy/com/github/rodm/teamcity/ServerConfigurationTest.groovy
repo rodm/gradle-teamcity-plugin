@@ -16,6 +16,7 @@
 package com.github.rodm.teamcity
 
 import com.github.rodm.teamcity.internal.PluginDescriptorContentsValidationAction
+import com.github.rodm.teamcity.internal.PluginDescriptorValidationAction
 import com.github.rodm.teamcity.internal.PublishAction
 import com.github.rodm.teamcity.internal.SignAction
 import com.github.rodm.teamcity.tasks.GenerateServerPluginDescriptor
@@ -469,12 +470,10 @@ class ServerConfigurationTest extends ConfigurationTestCase {
     }
 
     @Test
-    void 'applying server plugin configures validation actions on all ServerPlugin tasks'() {
-        project.tasks.create('alternativeServerPlugin', ServerPlugin)
-        project.evaluate()
-
-        ServerPlugin serverPlugin = project.tasks.getByName('alternativeServerPlugin') as ServerPlugin
-        assertThat(serverPlugin, hasAction(PluginDescriptorContentsValidationAction))
+    void 'applying server plugin configures validation actions on validate task'() {
+        def task = project.tasks.getByName('validateServerPlugin')
+        assertThat(task, hasAction(PluginDescriptorValidationAction))
+        assertThat(task, hasAction(PluginDescriptorContentsValidationAction))
     }
 
     @Nested

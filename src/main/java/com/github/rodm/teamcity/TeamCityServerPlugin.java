@@ -164,10 +164,6 @@ public class TeamCityServerPlugin implements Plugin<Project> {
             task.dependsOn(processDescriptor, generateDescriptor);
         });
 
-        tasks.withType(ServerPlugin.class).configureEach(task -> {
-            task.doLast(new PluginDescriptorContentsValidationAction());
-        });
-
         tasks.named(ASSEMBLE_TASK_NAME, task -> task.dependsOn(packagePlugin));
 
         project.getArtifacts().add(PLUGIN_CONFIGURATION_NAME, packagePlugin);
@@ -176,6 +172,7 @@ public class TeamCityServerPlugin implements Plugin<Project> {
             configurePluginArchiveTask(task, server.getArchiveName()));
 
         TaskProvider<ValidatePlugin> validateTask = tasks.register(VALIDATE_PLUGIN_TASK_NAME, ValidatePlugin.class, task -> {
+            task.doFirst(new PluginDescriptorContentsValidationAction());
             String schemaPath = getSchemaPath(extension.getVersion(), extension.getAllowSnapshotVersions());
             task.doFirst(new PluginDescriptorValidationAction(schemaPath));
             task.getValidationMode().set(extension.getValidateBeanDefinition());
