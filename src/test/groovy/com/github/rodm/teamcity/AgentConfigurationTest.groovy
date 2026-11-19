@@ -15,6 +15,7 @@
  */
 package com.github.rodm.teamcity
 
+import com.github.rodm.teamcity.internal.PluginDescriptorValidationAction
 import com.github.rodm.teamcity.internal.PluginExecutableFilesValidationAction
 import com.github.rodm.teamcity.tasks.AgentPlugin
 import com.github.rodm.teamcity.tasks.GenerateAgentPluginDescriptor
@@ -499,11 +500,9 @@ class AgentConfigurationTest extends ConfigurationTestCase {
     }
 
     @Test
-    void 'applying agent plugin configures validation actions on all AgentPlugin tasks'() {
-        project.tasks.create('alternativeAgentPlugin', AgentPlugin)
-        project.evaluate()
-
-        AgentPlugin agentPlugin = project.tasks.getByName('alternativeAgentPlugin') as AgentPlugin
-        assertThat(agentPlugin, hasAction(PluginExecutableFilesValidationAction))
+    void 'applying agent plugin configures validation actions on validate task'() {
+        def task = project.tasks.getByName('validateAgentPlugin')
+        assertThat(task, hasAction(PluginDescriptorValidationAction))
+        assertThat(task, hasAction(PluginExecutableFilesValidationAction))
     }
 }

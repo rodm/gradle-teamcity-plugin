@@ -15,23 +15,23 @@
  */
 package com.github.rodm.teamcity
 
-import com.github.rodm.teamcity.internal.AbstractPluginTask
 import com.github.rodm.teamcity.internal.PluginExecutableFilesValidationAction
+import com.github.rodm.teamcity.tasks.ValidatePlugin
 import org.gradle.api.Action
 import org.gradle.api.Project
 import org.gradle.api.Task
-import org.gradle.api.file.FileCopyDetails
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.api.io.TempDir
+
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 import static org.hamcrest.MatcherAssert.assertThat
 import static org.hamcrest.Matchers.containsString
+import static org.hamcrest.Matchers.hasItem
 import static org.hamcrest.Matchers.not
-import static org.mockito.Mockito.mock
-import static org.mockito.Mockito.when
 
 @SuppressWarnings(['ConfigurationAvoidance', 'GroovyAccessibility'])
 class ValidateExecutableFileActionTest {
@@ -49,60 +49,64 @@ class ValidateExecutableFileActionTest {
         </teamcity-agent-plugin>
     '''
 
-    private static final String MISSING_EXECUTABLE_FILE_WARNING = PluginExecutableFilesValidationAction.MISSING_EXECUTABLE_FILE_WARNING.substring(4)
+    private static final String MISSING_EXECUTABLE_FILE_WARNING = PluginExecutableFilesValidationAction.MISSING_EXECUTABLE_FILE_WARNING
 
-    private final ResettableOutputEventListener outputEventListener = new ResettableOutputEventListener()
-
-    @RegisterExtension
-    public final ConfigureLogging logging = new ConfigureLogging(outputEventListener)
+    @TempDir
+    File projectDir
 
     private Project project
+    private File pluginFile
     private File descriptorFile
-    private AbstractPluginTask stubTask
+    private ValidatePlugin validateTask
 
-    static abstract class DummyPluginTask extends AbstractPluginTask {}
+    private static void createPluginArchive(File file, File descriptor, String... paths) {
+        file.parentFile.mkdirs()
+        ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(file))
+        zos.putNextEntry(new ZipEntry(descriptor.name))
+        descriptor.withInputStream {input ->
+            zos << input
+        }
+        zos.closeEntry()
+        for (String path : paths) {
+            zos.putNextEntry(new ZipEntry(path))
+            zos.closeEntry()
+        }
+        zos.close()
+    }
+
+    private static validationAction() {
+        new PluginExecutableFilesValidationAction()
+    }
 
     @BeforeEach
-    void setup(@TempDir File projectDir) {
+    void setup() {
         project = ProjectBuilder.builder().withProjectDir(projectDir).build()
+        pluginFile = project.file("plugin.zip")
         descriptorFile = project.file('teamcity-plugin.xml')
-        stubTask = project.tasks.create('dummy', DummyPluginTask)
-        stubTask.descriptor.set(descriptorFile)
-    }
-
-    private static FileCopyDetails fileCopyDetails(String path) {
-        FileCopyDetails fileCopyDetails = mock(FileCopyDetails)
-        when(fileCopyDetails.getPath()).thenReturn(path)
-        return fileCopyDetails
-    }
-
-    private static validationAction(Set<FileCopyDetails> files) {
-        new PluginExecutableFilesValidationAction(files)
+        descriptorFile << AGENT_PLUGIN_DESCRIPTOR
+        validateTask = project.tasks.create('validatePlugin', ValidatePlugin)
+        validateTask.getInputFile().set(pluginFile)
     }
 
     @Test
     void 'output warning when executable file is missing'() {
-        descriptorFile << AGENT_PLUGIN_DESCRIPTOR
-        Set<FileCopyDetails> files = [fileCopyDetails('test1')]
-        Action<Task> validationAction = validationAction(files)
-        outputEventListener.reset()
+        createPluginArchive(pluginFile, descriptorFile, 'test1')
+        Action<Task> validationAction = validationAction()
 
-        validationAction.execute(stubTask)
+        validationAction.execute(validateTask)
 
-        String message = MISSING_EXECUTABLE_FILE_WARNING.replace('{}', 'bin/test2')
-        assertThat(outputEventListener.toString(), containsString(message))
+        String warning = String.format(MISSING_EXECUTABLE_FILE_WARNING, 'bin/test2')
+        assertThat(validateTask.problems, hasItem(containsString(warning)))
     }
 
     @Test
     void 'does not output warning when executable file is present'() {
-        descriptorFile << AGENT_PLUGIN_DESCRIPTOR
-        Set<FileCopyDetails> files = [fileCopyDetails('test1'), fileCopyDetails('bin/test2')]
-        Action<Task> validationAction =  validationAction(files)
-        outputEventListener.reset()
+        createPluginArchive(pluginFile, descriptorFile, 'test1', 'bin/test2')
+        Action<Task> validationAction =  validationAction()
 
-        validationAction.execute(stubTask)
+        validationAction.execute(validateTask)
 
-        String message = String.format(MISSING_EXECUTABLE_FILE_WARNING, 'bin/test2')
-        assertThat(outputEventListener.toString(), not(containsString(message)))
+        String warning = String.format(MISSING_EXECUTABLE_FILE_WARNING, 'bin/test2')
+        assertThat(validateTask.problems, not(hasItem(containsString(warning))))
     }
 }

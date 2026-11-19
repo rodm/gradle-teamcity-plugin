@@ -15,54 +15,62 @@
  */
 package com.github.rodm.teamcity.internal;
 
+import com.github.rodm.teamcity.tasks.ValidatePlugin;
 import groovy.util.Node;
 import groovy.xml.XmlParser;
-import org.gradle.api.Action;
 import org.gradle.api.GradleException;
-import org.gradle.api.Task;
-import org.gradle.api.file.FileCopyDetails;
 import org.xml.sax.SAXException;
 
-import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
-public class PluginExecutableFilesValidationAction implements Action<Task> {
+public class PluginExecutableFilesValidationAction implements ValidationAction {
 
-    private static final String MISSING_EXECUTABLE_FILE_WARNING = "{}: Executable file {} is missing.";
-
-    private final Set<FileCopyDetails> files;
-
-    public PluginExecutableFilesValidationAction(Set<FileCopyDetails> files) {
-        this.files = files;
-    }
+    private static final String MISSING_EXECUTABLE_FILE_WARNING = "Executable file %s is missing.";
 
     @Override
-    public void execute(Task task) {
-        AbstractPluginTask pluginTask = (AbstractPluginTask) task;
-        List<String> paths = files.stream()
-            .map(FileCopyDetails::getPath)
-            .collect(Collectors.toList());
-
-        List<String> executableFiles = getExecutableFiles(pluginTask.getDescriptor().get().getAsFile());
+    public void execute(ValidatePlugin task) {
+        List<String> files = getFiles(task);
+        List<String> executableFiles = getExecutableFiles(task);
         for (String executableFile : executableFiles) {
-            if (!paths.contains(executableFile)) {
-                task.getLogger().warn(MISSING_EXECUTABLE_FILE_WARNING, task.getPath(), executableFile);
+            if (!files.contains(executableFile)) {
+                task.getProblems().add(String.format(MISSING_EXECUTABLE_FILE_WARNING, executableFile));
             }
         }
     }
 
-    public static List<String> getExecutableFiles(File descriptorFile) {
-        XmlParser parser = ValidationSupport.createXmlParser();
-        try {
-            Node descriptor = parser.parse(descriptorFile);
-            List<Node> nodes = descriptor.breadthFirst();
-            return nodes.stream()
-                .filter(node -> node.name().equals("include"))
-                .map(node -> (String) node.attribute("name"))
+    public static List<String> getFiles(ValidatePlugin task) {
+        try (ZipFile pluginFile = new ZipFile(task.getInputFile().get().getAsFile())) {
+            return pluginFile.stream()
+                .map(ZipEntry::getName)
                 .collect(Collectors.toList());
+        }
+        catch (IOException e) {
+            throw new GradleException("Failure parsing descriptor", e);
+        }
+    }
+
+    public static List<String> getExecutableFiles(ValidatePlugin task) {
+        try (ZipFile pluginFile = new ZipFile(task.getInputFile().get().getAsFile())) {
+            ZipEntry descriptorEntry = pluginFile.getEntry("teamcity-plugin.xml");
+            if (descriptorEntry == null) {
+                return new ArrayList<>();
+            }
+            try (Reader reader = new InputStreamReader(pluginFile.getInputStream(descriptorEntry))) {
+                XmlParser parser = ValidationSupport.createXmlParser();
+                Node descriptor = parser.parse(reader);
+                List<Node> nodes = descriptor.breadthFirst();
+                return nodes.stream()
+                    .filter(node -> node.name().equals("include"))
+                    .map(node -> (String) node.attribute("name"))
+                    .collect(Collectors.toList());
+            }
         }
         catch (IOException | SAXException e) {
             throw new GradleException("Failure parsing descriptor", e);

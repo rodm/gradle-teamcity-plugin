@@ -16,7 +16,6 @@
 package com.github.rodm.teamcity;
 
 import com.github.rodm.teamcity.internal.DefaultTeamCityPluginExtension;
-import com.github.rodm.teamcity.internal.FileCollectorAction;
 import com.github.rodm.teamcity.internal.PluginDescriptorValidationAction;
 import com.github.rodm.teamcity.internal.PluginExecutableFilesValidationAction;
 import com.github.rodm.teamcity.tasks.AgentPlugin;
@@ -26,16 +25,12 @@ import com.github.rodm.teamcity.tasks.ValidatePlugin;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
-import org.gradle.api.file.FileCopyDetails;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.PluginManager;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.bundling.Zip;
-
-import java.util.LinkedHashSet;
-import java.util.Set;
 
 import static com.github.rodm.teamcity.TeamCityPlugin.AGENT_CONFIGURATION_NAME;
 import static com.github.rodm.teamcity.TeamCityPlugin.JAVA_PLUGIN_ID;
@@ -123,12 +118,6 @@ public class TeamCityAgentPlugin implements Plugin<Project> {
             task.dependsOn(processDescriptor, generateDescriptor);
         });
 
-        tasks.withType(AgentPlugin.class).configureEach(task -> {
-            Set<FileCopyDetails> files = new LinkedHashSet<>();
-            task.filesMatching("**/*", new FileCollectorAction(files));
-            task.doLast(new PluginExecutableFilesValidationAction(files));
-        });
-
         plugins.withPlugin(SERVER_PLUGIN_ID, serverPlugin ->
             packagePlugin.configure(agentPlugin ->
                 agentPlugin.getArchiveAppendix().convention("agent")));
@@ -141,6 +130,7 @@ public class TeamCityAgentPlugin implements Plugin<Project> {
             configurePluginArchiveTask(task, agent.getArchiveName()));
 
         TaskProvider<ValidatePlugin> validateTask = tasks.register(VALIDATE_PLUGIN_TASK_NAME, ValidatePlugin.class, task -> {
+            task.doFirst(new PluginExecutableFilesValidationAction());
             String schemaPath = getSchemaPath(extension.getVersion(), extension.getAllowSnapshotVersions());
             task.doFirst(new PluginDescriptorValidationAction(schemaPath));
             task.getValidationMode().set(extension.getValidateBeanDefinition());
