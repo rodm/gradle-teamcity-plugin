@@ -15,44 +15,30 @@
  */
 package com.github.rodm.teamcity.internal;
 
-import groovy.util.Node;
-import groovy.xml.XmlParser;
-import org.gradle.api.GradleException;
-import org.jetbrains.annotations.NotNull;
-import org.xml.sax.SAXException;
-
-import java.io.File;
 import java.io.IOException;
 import java.util.List;
-import java.util.stream.Collectors;
 
 public class PluginDefinition {
 
-    private final File definitionFile;
+    private final String source;
+    private final String name;
+    private final List<PluginBean> beans;
 
-    public PluginDefinition(File file) {
-        this.definitionFile = file;
+    public PluginDefinition(String source, String name, List<PluginBean> beans) {
+        this.source = source;
+        this.name = name;
+        this.beans = beans;
+    }
+
+    public String getSource() {
+        return source;
     }
 
     public String getName() {
-        return this.definitionFile.getName();
+        return name;
     }
 
-    public List<PluginBean> getBeans(boolean offline) throws IOException {
-        XmlParser parser = ValidationSupport.createXmlParser(offline);
-        try {
-            Node beans = parser.parse(definitionFile);
-            return ((List<Node>) beans.get("bean")).stream()
-                .map(this::createPluginBean)
-                .collect(Collectors.toList());
-        }
-        catch (SAXException e) {
-            throw new GradleException("Failure parsing bean definition file", e);
-        }
-    }
-
-    @NotNull
-    private PluginBean createPluginBean(Node node) {
-        return new PluginBean((String) node.attribute("id"), (String) node.attribute("class"));
+    public List<PluginBean> getBeans() throws IOException {
+            return beans;
     }
 }

@@ -15,22 +15,12 @@
  */
 package com.github.rodm.teamcity;
 
-import com.github.rodm.teamcity.internal.ClassCollectorAction;
-import com.github.rodm.teamcity.internal.PluginDefinition;
-import com.github.rodm.teamcity.internal.PluginDefinitionCollectorAction;
-import com.github.rodm.teamcity.internal.PluginDefinitionValidationAction;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.plugins.JavaPlugin;
-import org.gradle.api.tasks.bundling.Jar;
 import org.gradle.api.tasks.bundling.Zip;
-
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
 
 public class TeamCityPlugin implements Plugin<Project> {
 
@@ -54,8 +44,6 @@ public class TeamCityPlugin implements Plugin<Project> {
     public static final String GRADLE_OFFLINE = "gradle-offline";
 
     private static final String JETBRAINS_MAVEN_REPOSITORY = "https://download.jetbrains.com/teamcity-repository";
-
-    private static final String CLASSES_PATTERN = "**/*.class";
 
     public void apply(Project project) {
         project.getPluginManager().apply(TeamCityBasePlugin.class);
@@ -101,19 +89,6 @@ public class TeamCityPlugin implements Plugin<Project> {
             configurations.getByName(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME).extendsFrom(providedConfiguration);
             configurations.getByName(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME).extendsFrom(providedConfiguration);
         });
-    }
-
-    public static void configureJarTask(final Project project, final TeamCityPluginExtension extension, final String pattern) {
-        project.getPluginManager().withPlugin(JAVA_PLUGIN_ID, plugin ->
-            project.getTasks().named(JavaPlugin.JAR_TASK_NAME, Jar.class).configure(task -> {
-            task.getInputs().property(GRADLE_OFFLINE, project.getGradle().getStartParameter().isOffline());
-            ValidationMode mode = extension.getValidateBeanDefinition();
-            List<PluginDefinition> pluginDefinitions = new ArrayList<>();
-            Set<String> classes = new LinkedHashSet<>();
-            task.filesMatching(pattern, new PluginDefinitionCollectorAction(pluginDefinitions));
-            task.filesMatching(CLASSES_PATTERN, new ClassCollectorAction(classes));
-            task.doLast(new PluginDefinitionValidationAction(mode, pluginDefinitions, classes));
-        }));
     }
 
     public static void configurePluginArchiveTask(Zip task, String archiveName) {

@@ -16,6 +16,7 @@
 package com.github.rodm.teamcity;
 
 import com.github.rodm.teamcity.internal.DefaultTeamCityPluginExtension;
+import com.github.rodm.teamcity.internal.PluginDefinitionValidationAction;
 import com.github.rodm.teamcity.internal.PluginDescriptorValidationAction;
 import com.github.rodm.teamcity.internal.PluginExecutableFilesValidationAction;
 import com.github.rodm.teamcity.tasks.AgentPlugin;
@@ -40,7 +41,6 @@ import static com.github.rodm.teamcity.TeamCityPlugin.PLUGIN_DESCRIPTOR_FILENAME
 import static com.github.rodm.teamcity.TeamCityPlugin.PROVIDED_CONFIGURATION_NAME;
 import static com.github.rodm.teamcity.TeamCityPlugin.SERVER_PLUGIN_ID;
 import static com.github.rodm.teamcity.TeamCityPlugin.TEAMCITY_GROUP;
-import static com.github.rodm.teamcity.TeamCityPlugin.configureJarTask;
 import static com.github.rodm.teamcity.TeamCityPlugin.configurePluginArchiveTask;
 import static com.github.rodm.teamcity.TeamCityVersion.VERSION_2024_03;
 import static org.gradle.api.plugins.JavaPlugin.JAR_TASK_NAME;
@@ -73,7 +73,6 @@ public class TeamCityAgentPlugin implements Plugin<Project> {
         TeamCityPluginExtension extension = project.getExtensions().getByType(TeamCityPluginExtension.class);
         extension.getExtensions().create("agent", AgentPluginConfiguration.class, project);
         configureDependencies(project, (DefaultTeamCityPluginExtension) extension);
-        configureJarTask(project, extension, PLUGIN_DEFINITION_PATTERN);
         configureTasks(project, extension);
     }
 
@@ -130,6 +129,7 @@ public class TeamCityAgentPlugin implements Plugin<Project> {
             configurePluginArchiveTask(task, agent.getArchiveName()));
 
         TaskProvider<ValidatePlugin> validateTask = tasks.register(VALIDATE_PLUGIN_TASK_NAME, ValidatePlugin.class, task -> {
+            task.doFirst(new PluginDefinitionValidationAction("lib", PLUGIN_DEFINITION_PATTERN));
             task.doFirst(new PluginExecutableFilesValidationAction());
             String schemaPath = getSchemaPath(extension.getVersion(), extension.getAllowSnapshotVersions());
             task.doFirst(new PluginDescriptorValidationAction(schemaPath));

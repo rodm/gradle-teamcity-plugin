@@ -18,6 +18,7 @@ package com.github.rodm.teamcity;
 import com.github.rodm.teamcity.internal.DefaultPublishConfiguration;
 import com.github.rodm.teamcity.internal.DefaultSignConfiguration;
 import com.github.rodm.teamcity.internal.DefaultTeamCityPluginExtension;
+import com.github.rodm.teamcity.internal.PluginDefinitionValidationAction;
 import com.github.rodm.teamcity.internal.PluginDescriptorContentsValidationAction;
 import com.github.rodm.teamcity.internal.PluginDescriptorValidationAction;
 import com.github.rodm.teamcity.tasks.GenerateServerPluginDescriptor;
@@ -50,7 +51,6 @@ import static com.github.rodm.teamcity.TeamCityPlugin.PLUGIN_DESCRIPTOR_FILENAME
 import static com.github.rodm.teamcity.TeamCityPlugin.PROVIDED_CONFIGURATION_NAME;
 import static com.github.rodm.teamcity.TeamCityPlugin.SERVER_CONFIGURATION_NAME;
 import static com.github.rodm.teamcity.TeamCityPlugin.TEAMCITY_GROUP;
-import static com.github.rodm.teamcity.TeamCityPlugin.configureJarTask;
 import static com.github.rodm.teamcity.TeamCityPlugin.configurePluginArchiveTask;
 import static com.github.rodm.teamcity.TeamCityVersion.VERSION_2018_2;
 import static com.github.rodm.teamcity.TeamCityVersion.VERSION_2020_1;
@@ -92,7 +92,6 @@ public class TeamCityServerPlugin implements Plugin<Project> {
         TeamCityPluginExtension extension = project.getExtensions().getByType(TeamCityPluginExtension.class);
         extension.getExtensions().create("server", ServerPluginConfiguration.class, project);
         configureDependencies(project, (DefaultTeamCityPluginExtension) extension);
-        configureJarTask(project, extension, PLUGIN_DEFINITION_PATTERN);
         configureServerPluginTasks(project, extension);
         configureSignPluginTask(project, extension);
         configurePublishPluginTask(project, extension);
@@ -172,6 +171,7 @@ public class TeamCityServerPlugin implements Plugin<Project> {
             configurePluginArchiveTask(task, server.getArchiveName()));
 
         TaskProvider<ValidatePlugin> validateTask = tasks.register(VALIDATE_PLUGIN_TASK_NAME, ValidatePlugin.class, task -> {
+            task.doFirst(new PluginDefinitionValidationAction("server", PLUGIN_DEFINITION_PATTERN));
             task.doFirst(new PluginDescriptorContentsValidationAction());
             String schemaPath = getSchemaPath(extension.getVersion(), extension.getAllowSnapshotVersions());
             task.doFirst(new PluginDescriptorValidationAction(schemaPath));

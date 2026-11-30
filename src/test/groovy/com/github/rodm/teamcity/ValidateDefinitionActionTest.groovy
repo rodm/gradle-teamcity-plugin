@@ -16,42 +16,33 @@
 
 package com.github.rodm.teamcity
 
-import com.github.rodm.teamcity.internal.ClassCollectorAction
-import com.github.rodm.teamcity.internal.PluginDefinition
-import com.github.rodm.teamcity.internal.PluginDefinitionCollectorAction
+
 import com.github.rodm.teamcity.internal.PluginDefinitionValidationAction
+import com.github.rodm.teamcity.tasks.ValidatePlugin
 import org.gradle.api.Action
-import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.Task
-import org.gradle.api.file.FileCopyDetails
-import org.gradle.api.file.RelativePath
-import org.gradle.api.plugins.JavaPlugin
-import org.gradle.api.tasks.AbstractCopyTask
-import org.gradle.api.tasks.bundling.Jar
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.api.io.TempDir
 
-import static com.github.rodm.teamcity.GradleMatchers.hasAction
-import static com.github.rodm.teamcity.ValidationMode.FAIL
-import static com.github.rodm.teamcity.ValidationMode.IGNORE
-import static com.github.rodm.teamcity.ValidationMode.WARN
+import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
 import static com.github.rodm.teamcity.internal.PluginDefinitionValidationAction.NO_BEAN_CLASSES_WARNING_MESSAGE
 import static com.github.rodm.teamcity.internal.PluginDefinitionValidationAction.NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE
 import static com.github.rodm.teamcity.internal.PluginDefinitionValidationAction.NO_BEAN_CLASS_WARNING_MESSAGE
 import static com.github.rodm.teamcity.internal.PluginDefinitionValidationAction.NO_DEFINITION_WARNING_MESSAGE
 import static org.hamcrest.CoreMatchers.containsString
 import static org.hamcrest.CoreMatchers.equalTo
-import static org.hamcrest.CoreMatchers.hasItem
 import static org.hamcrest.CoreMatchers.not
 import static org.hamcrest.MatcherAssert.assertThat
-import static org.hamcrest.Matchers.hasKey
-import static org.junit.jupiter.api.Assertions.assertThrows
-import static org.mockito.Mockito.mock
-import static org.mockito.Mockito.when
+import static org.hamcrest.Matchers.hasItem
 
 @SuppressWarnings(['ConfigurationAvoidance', 'GroovyAccessibility'])
 class ValidateDefinitionActionTest {
@@ -76,298 +67,251 @@ class ValidateDefinitionActionTest {
             </beans>
         """
 
+    private static final String SERVER_DEFINITION_PATTERN = 'META-INF/build-server-plugin.*.xml'
+    private static final String AGENT_DEFINITION_PATTERN = 'META-INF/build-agent-plugin.*.xml'
+
     private static final String NO_DEFINITION_WARNING = NO_DEFINITION_WARNING_MESSAGE.substring(4)
     private static final String NO_BEAN_CLASS_WARNING = NO_BEAN_CLASS_WARNING_MESSAGE.substring(4)
     private static final String NO_BEAN_CLASSES_WARNING = NO_BEAN_CLASSES_WARNING_MESSAGE.substring(4)
     private static final String NO_BEAN_CLASS_ATTRIBUTE_WARNING = NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE.substring(4)
 
-    private final ResettableOutputEventListener outputEventListener = new ResettableOutputEventListener()
-
-    @RegisterExtension
-    public final ConfigureLogging logging = new ConfigureLogging(outputEventListener)
+    @TempDir
+    File projectDir
 
     private Project project
-    private Task stubTask
-    private List<PluginDefinition> definitions = []
-    private Set<String> classes = new HashSet<>()
+    private File pluginFile
+    private ValidatePlugin validateTask
+
+    private static void createPluginArchive(File archive, String jarPath, File... files) {
+        archive.parentFile.mkdirs()
+        ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(archive))
+        Path base = archive.toPath().parent
+        for (File file : files) {
+            String path = base.relativize(file.toPath())
+            String name = path.endsWith(".jar") ? jarPath + "/" + path : path
+            zos.putNextEntry(new ZipEntry(name))
+            file.withInputStream { input ->
+                zos << input
+            }
+            zos.closeEntry()
+        }
+        zos.close()
+    }
+
+    private static void createJarArchive(File archive, File... files) {
+        Path base = archive.toPath().parent
+        try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(archive))) {
+            for (File file : files) {
+                String path = base.relativize(file.toPath())
+                jos.putNextEntry(new JarEntry(path))
+                file.withInputStream { input ->
+                    jos << input
+                }
+                jos.closeEntry()
+            }
+        }
+    }
+
+    private File createFile(String path, String contents = '') {
+        def file = project.file(path)
+        file.parentFile.mkdirs()
+        file << contents
+        return file
+    }
 
     @BeforeEach
-    void setup(@TempDir File projectDir) {
+    void setup() {
         project = ProjectBuilder.builder().withProjectDir(projectDir).build()
-        stubTask = project.tasks.create('stub')
+        pluginFile = project.file('plugin.zip')
+        validateTask = project.tasks.create('validatePlugin', ValidatePlugin)
+        validateTask.getInputFile().set(pluginFile)
     }
 
-    private PluginDefinitionValidationAction createValidationAction(ValidationMode mode = WARN) {
-        new PluginDefinitionValidationAction(mode, definitions, classes)
+    @Nested
+    class ServerPluginValidation {
+
+        private static PluginDefinitionValidationAction validationAction() {
+            new PluginDefinitionValidationAction('server', SERVER_DEFINITION_PATTERN)
+        }
+
+        private void createPluginArchive(File archive, File... files) {
+            createPluginArchive(archive, 'server', files)
+        }
+
+        @Test
+        void 'log warning message for missing plugin definition files'() {
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
+
+            validationAction.execute(validateTask)
+
+            assertThat(validateTask.problems, hasItem(containsString(NO_DEFINITION_WARNING)))
+        }
+
+        @Test
+        void 'no warning message with plugin definition'() {
+            def definitionFile = createFile('META-INF/build-server-plugin.xml', BEAN_DEFINITION_FILE)
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile)
+            createPluginArchive(pluginFile, 'server', jarFile)
+            Action<Task> validationAction = validationAction()
+
+            validationAction.execute(validateTask)
+
+            assertThat(validateTask.problems, not(hasItem(containsString(NO_DEFINITION_WARNING))))
+        }
+
+        @Test
+        void 'log warning message for empty definition file'() {
+            File definitionFile = createFile('META-INF/build-server-plugin.xml', EMPTY_BEAN_DEFINITION_FILE)
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
+
+            validationAction.execute(validateTask)
+
+            String expectedMessage = String.format(NO_BEAN_CLASSES_WARNING, 'build-server-plugin.xml')
+            assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
+        }
+
+        @Test
+        void 'log warning message for missing class'() {
+            File definitionFile = createFile('META-INF/build-server-plugin.xml', BEAN_DEFINITION_FILE)
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
+
+            validationAction.execute(validateTask)
+
+            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin.xml', 'example.Plugin')
+            assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
+        }
+
+        @Test
+        void 'no warning message with class'() {
+            File definitionFile = createFile('META-INF/build-server-plugin.xml', BEAN_DEFINITION_FILE)
+            def classFile = createFile('example/Plugin.class')
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile, classFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
+
+            validationAction.execute(validateTask)
+
+            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin.xml', 'example.Plugin')
+            assertThat(validateTask.problems, not(hasItem(containsString(expectedMessage))))
+        }
+
+        @Test
+        void 'log warning message for missing class attribute'() {
+            File definitionFile = createFile('META-INF/build-server-plugin.xml', MISSING_CLASS_DEFINITION_FILE)
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
+
+            validationAction.execute(validateTask)
+
+            String expectedMessage = String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING, 'build-server-plugin.xml')
+            assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
+        }
     }
 
-    @Test
-    void logWarningMessageForMissingPluginDefinitionFiles() {
-        Action<Task> pluginValidationAction = createValidationAction()
+    @Nested
+    class AgentPluginValidation {
 
-        pluginValidationAction.execute(stubTask)
+        private static PluginDefinitionValidationAction validationAction() {
+            new PluginDefinitionValidationAction('lib', AGENT_DEFINITION_PATTERN)
+        }
 
-        assertThat(outputEventListener.toString(), containsString(NO_DEFINITION_WARNING))
-    }
+        private void createPluginArchive(File archive, File... files) {
+            createPluginArchive(archive, 'lib', files)
+        }
 
-    @Test
-    void noWarningMessageWithPluginDefinition() {
-        File definitionFile = project.file('build-server-plugin.xml')
-        definitionFile << BEAN_DEFINITION_FILE
-        definitions.add(new PluginDefinition(definitionFile))
-        Action<Task> pluginValidationAction = createValidationAction()
-        outputEventListener.reset()
+        @Test
+        void 'log warning message for missing plugin definition files'() {
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
 
-        pluginValidationAction.execute(stubTask)
+            validationAction.execute(validateTask)
 
-        assertThat(outputEventListener.toString(), not(containsString(NO_DEFINITION_WARNING)))
-    }
+            assertThat(validateTask.problems, hasItem(containsString(NO_DEFINITION_WARNING)))
+        }
 
-    @Test
-    void logWarningMessageForEmptyDefinitionFile() {
-        File definitionFile = project.file('build-server-plugin.xml')
-        definitionFile << EMPTY_BEAN_DEFINITION_FILE
-        definitions.add(new PluginDefinition(definitionFile))
-        Action<Task> pluginValidationAction = createValidationAction()
-        outputEventListener.reset()
+        @Test
+        void 'no warning message with plugin definition'() {
+            def definitionFile = createFile('META-INF/build-agent-plugin.xml', BEAN_DEFINITION_FILE)
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
 
-        pluginValidationAction.execute(stubTask)
+            validationAction.execute(validateTask)
 
-        String expectedMessage = String.format(NO_BEAN_CLASSES_WARNING, 'build-server-plugin.xml')
-        assertThat(outputEventListener.toString(), containsString(expectedMessage))
-    }
+            assertThat(validateTask.problems, not(hasItem(containsString(NO_DEFINITION_WARNING))))
+        }
 
-    @Test
-    void logWarningMessageForMissingClass() {
-        File definitionFile = project.file('build-server-plugin.xml')
-        definitionFile << BEAN_DEFINITION_FILE
-        definitions.add(new PluginDefinition(definitionFile))
-        Action<Task> pluginValidationAction = createValidationAction()
-        outputEventListener.reset()
+        @Test
+        void 'log warning message for empty definition file'() {
+            File definitionFile = createFile('META-INF/build-agent-plugin.xml', EMPTY_BEAN_DEFINITION_FILE)
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
 
-        pluginValidationAction.execute(stubTask)
+            validationAction.execute(validateTask)
 
-        String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin.xml', 'example.Plugin')
-        assertThat(outputEventListener.toString(), containsString(expectedMessage))
-    }
+            String expectedMessage = String.format(NO_BEAN_CLASSES_WARNING, 'build-agent-plugin.xml')
+            assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
+        }
 
-    @Test
-    void noWarningMessageWithClass() {
-        File definitionFile = project.file('build-server-plugin.xml')
-        definitionFile << BEAN_DEFINITION_FILE
-        definitions.add(new PluginDefinition(definitionFile))
-        classes.add('example/Plugin.class')
-        Action<Task> pluginValidationAction = createValidationAction()
-        outputEventListener.reset()
+        @Test
+        void 'log warning message for missing class'() {
+            File definitionFile = createFile('META-INF/build-agent-plugin.xml', BEAN_DEFINITION_FILE)
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
 
-        pluginValidationAction.execute(stubTask)
+            validationAction.execute(validateTask)
 
-        String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin.xml', 'example.Plugin')
-        assertThat(outputEventListener.toString(), not(containsString(expectedMessage)))
-    }
+            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-agent-plugin.xml', 'example.Plugin')
+            assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
+        }
 
-    @Test
-    void 'no warning message for missing plugin definition files with validation mode set to ignore'() {
-        Action<Task> pluginValidationAction = createValidationAction(IGNORE)
+        @Test
+        void 'no warning message with class'() {
+            File definitionFile = createFile('META-INF/build-agent-plugin.xml', BEAN_DEFINITION_FILE)
+            def classFile = createFile('example/Plugin.class')
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile, classFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
 
-        pluginValidationAction.execute(stubTask)
+            validationAction.execute(validateTask)
 
-        assertThat(outputEventListener.toString(), not(containsString(NO_DEFINITION_WARNING)))
-    }
+            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin.xml', 'example.Plugin')
+            assertThat(validateTask.problems, not(hasItem(containsString(expectedMessage))))
+        }
 
-    @Test
-    void 'log warning message for missing class attribute'() {
-        File definitionFile = project.file('build-server-plugin.xml')
-        definitionFile << MISSING_CLASS_DEFINITION_FILE
-        definitions.add(new PluginDefinition(definitionFile))
-        Action<Task> pluginValidationAction = createValidationAction()
-        outputEventListener.reset()
+        @Test
+        void 'log warning message for missing class attribute'() {
+            File definitionFile = createFile('META-INF/build-agent-plugin.xml', MISSING_CLASS_DEFINITION_FILE)
+            def jarFile = createFile('plugin.jar')
+            createJarArchive(jarFile, definitionFile)
+            createPluginArchive(pluginFile, jarFile)
+            Action<Task> validationAction = validationAction()
 
-        pluginValidationAction.execute(stubTask)
+            validationAction.execute(validateTask)
 
-        String expectedMessage = String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING, 'build-server-plugin.xml')
-        assertThat(outputEventListener.toString(), containsString(expectedMessage))
-    }
-
-    @Test
-    void 'no warning message for missing class attribute with validation mode set to ignore'() {
-        File definitionFile = project.file('build-server-plugin.xml')
-        definitionFile << MISSING_CLASS_DEFINITION_FILE
-        definitions.add(new PluginDefinition(definitionFile))
-        Action<Task> pluginValidationAction = createValidationAction(IGNORE)
-        outputEventListener.reset()
-
-        pluginValidationAction.execute(stubTask)
-
-        String expectedMessage = String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING, 'build-server-plugin.xml')
-        assertThat(outputEventListener.toString(), not(containsString(expectedMessage)))
-    }
-
-    @Test
-    void 'no warning message for invalid definition files with validation mode set to ignore'() {
-        File emptyDefinitionFile = project.file('build-server-plugin1.xml')
-        emptyDefinitionFile << EMPTY_BEAN_DEFINITION_FILE
-        definitions.add(new PluginDefinition(emptyDefinitionFile))
-        File definitionFile = project.file('build-server-plugin2.xml')
-        definitionFile << BEAN_DEFINITION_FILE
-        definitions.add(new PluginDefinition(definitionFile))
-        outputEventListener.reset()
-
-        Action<Task> pluginValidationAction = createValidationAction(IGNORE)
-        pluginValidationAction.execute(stubTask)
-
-        String noBeanClassesMessage = String.format(NO_BEAN_CLASSES_WARNING, 'build-server-plugin1.xml')
-        assertThat(outputEventListener.toString(), not(containsString(noBeanClassesMessage)))
-        String noBeanClassMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin2.xml', 'example.Plugin')
-        assertThat(outputEventListener.toString(), not(containsString(noBeanClassMessage)))
-    }
-
-    @Test
-    void 'throws exception for missing plugin definition files with validation mode set to fail'() {
-        Action<Task> pluginValidationAction = createValidationAction(FAIL)
-
-        def expected = assertThrows(GradleException, {
-            pluginValidationAction.execute(stubTask)
-        }, 'Should throw exception when plugin definition is missing and mode is set to fail')
-        assertThat(expected.message, equalTo('Plugin definition validation failed'))
-
-        assertThat(outputEventListener.toString(), containsString(NO_DEFINITION_WARNING))
-    }
-
-    @Test
-    void 'throws exception for invalid plugin definition files with validation mode set to fail'() {
-        File emptyDefinitionFile = project.file('build-server-plugin1.xml')
-        emptyDefinitionFile << EMPTY_BEAN_DEFINITION_FILE
-        definitions.add(new PluginDefinition(emptyDefinitionFile))
-        File definitionFile = project.file('build-server-plugin2.xml')
-        definitionFile << BEAN_DEFINITION_FILE
-        definitions.add(new PluginDefinition(definitionFile))
-        outputEventListener.reset()
-
-        def expected = assertThrows(GradleException, {
-            Action<Task> pluginValidationAction = createValidationAction(FAIL)
-            pluginValidationAction.execute(stubTask)
-        }, 'Should throw exception when plugin definitions are invalid and mode is set to fail')
-        assertThat(expected.message, equalTo('Plugin definition validation failed'))
-
-        String noBeanClassesMessage = String.format(NO_BEAN_CLASSES_WARNING, 'build-server-plugin1.xml')
-        assertThat(outputEventListener.toString(), containsString(noBeanClassesMessage))
-        String noBeanClassMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin2.xml', 'example.Plugin')
-        assertThat(outputEventListener.toString(), containsString(noBeanClassMessage))
-    }
-
-    @Test
-    void 'server plugin apply configures filesMatching actions on jar spec'() {
-        project.pluginManager.apply(JavaPlugin)
-        Jar jar = replaceJar(project)
-
-        project.pluginManager.apply(TeamCityServerPlugin)
-        project.evaluate()
-
-        def descriptorPattern = 'META-INF/build-server-plugin*.xml'
-        assertThat(jar.filesMatching, hasKey(descriptorPattern))
-        assertThat(jar.filesMatching.get(descriptorPattern).getClass().name, equalTo(PluginDefinitionCollectorAction.name))
-        def classPattern = '**/*.class'
-        assertThat(jar.filesMatching, hasKey(classPattern))
-        assertThat(jar.filesMatching.get(classPattern).getClass().name, equalTo(ClassCollectorAction.name))
-    }
-
-    @Test
-    void 'server plugin apply configures doLast action on jar task'() {
-        project.pluginManager.apply(JavaPlugin)
-        project.pluginManager.apply(TeamCityServerPlugin)
-        project.evaluate()
-
-        Jar jar = project.tasks.getByName('jar') as Jar
-        assertThat(jar, hasAction(PluginDefinitionValidationAction))
-    }
-
-    @Test
-    void 'applying java plugin after server plugin configures jar task'() {
-        project.pluginManager.apply(TeamCityServerPlugin)
-        project.pluginManager.apply(JavaPlugin)
-        project.evaluate()
-
-        Jar jar = project.tasks.getByName('jar') as Jar
-        assertThat(jar, hasAction(PluginDefinitionValidationAction))
-    }
-
-    @Test
-    void 'agent plugin apply configures filesMatching actions on jar spec'() {
-        project.pluginManager.apply(JavaPlugin)
-        SpyJar mockJarTask = replaceJar(project)
-
-        project.pluginManager.apply(TeamCityAgentPlugin)
-        project.evaluate()
-
-        def descriptorPattern = 'META-INF/build-agent-plugin*.xml'
-        assertThat(mockJarTask.filesMatching, hasKey(descriptorPattern))
-        assertThat(mockJarTask.filesMatching.get(descriptorPattern).getClass().name, equalTo(PluginDefinitionCollectorAction.name))
-        def classPattern = '**/*.class'
-        assertThat(mockJarTask.filesMatching, hasKey(classPattern))
-        assertThat(mockJarTask.filesMatching.get(classPattern).getClass().name, equalTo(ClassCollectorAction.name))
-    }
-
-    @Test
-    void 'agent plugin apply configures doLast action on jar task'() {
-        project.pluginManager.apply(JavaPlugin)
-        project.pluginManager.apply(TeamCityAgentPlugin)
-        project.evaluate()
-
-        Jar jar = project.tasks.getByName('jar') as Jar
-        assertThat(jar, hasAction(PluginDefinitionValidationAction))
-    }
-
-    @Test
-    void 'applying java plugin after agent plugin configures jar task'() {
-        project.pluginManager.apply(TeamCityAgentPlugin)
-        project.pluginManager.apply(JavaPlugin)
-        project.evaluate()
-
-        Jar jar = project.tasks.getByName('jar') as Jar
-        assertThat(jar, hasAction(PluginDefinitionValidationAction))
-    }
-
-    @Test
-    void 'PluginDefinitionCollector collects plugin definition files'() {
-        List<PluginDefinition> definitions = new ArrayList<PluginDefinition>()
-        Action<FileCopyDetails> collectorAction = new PluginDefinitionCollectorAction(definitions)
-        File definitionFile = project.file('build-server-plugin.xml')
-        FileCopyDetails stubDetails = mock(FileCopyDetails)
-        when(stubDetails.getFile()).thenReturn(definitionFile)
-
-        collectorAction.execute(stubDetails)
-
-        assertThat(definitions.size(), equalTo(1))
-        assertThat(definitions.get(0).name, equalTo('build-server-plugin.xml'))
-    }
-
-    @Test
-    void "ClassCollector collects classes"() {
-        Set<String> classList = new HashSet<String>()
-        Action<FileCopyDetails> classManifestCollector = new ClassCollectorAction(classList)
-        FileCopyDetails stubDetails = mock(FileCopyDetails)
-        when(stubDetails.getRelativePath()).thenReturn(new RelativePath(true, 'com', 'example', 'Plugin.class'))
-
-        classManifestCollector.execute(stubDetails)
-
-        assertThat(classList.size(), equalTo(1))
-        assertThat(classList, hasItem('com/example/Plugin.class'))
-    }
-
-    private static SpyJar replaceJar(Project project) {
-        SpyJar task = project.tasks.replace(JavaPlugin.JAR_TASK_NAME, SpyJar.class)
-        return task
-    }
-
-    static class SpyJar extends Jar {
-
-        Map<String, Action> filesMatching = new HashMap()
-
-        @Override
-        AbstractCopyTask filesMatching(String pattern, Action<? super FileCopyDetails> action) {
-            filesMatching.put(pattern, action)
-            return super.filesMatching(pattern, action)
+            String expectedMessage = String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING, 'build-agent-plugin.xml')
+            assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
         }
     }
 }

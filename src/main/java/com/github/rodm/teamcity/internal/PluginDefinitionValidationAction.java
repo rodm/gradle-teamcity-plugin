@@ -16,19 +16,33 @@
 package com.github.rodm.teamcity.internal;
 
 import com.github.rodm.teamcity.ValidationMode;
-import org.gradle.api.Action;
+import com.github.rodm.teamcity.tasks.ValidatePlugin;
+import groovy.util.Node;
+import groovy.xml.XmlParser;
 import org.gradle.api.GradleException;
-import org.gradle.api.Task;
+import org.xml.sax.SAXException;
 
+import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarInputStream;
+import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
-import static com.github.rodm.teamcity.TeamCityPlugin.GRADLE_OFFLINE;
-import static com.github.rodm.teamcity.ValidationMode.FAIL;
 import static com.github.rodm.teamcity.ValidationMode.IGNORE;
 
-public class PluginDefinitionValidationAction implements Action<Task> {
+public class PluginDefinitionValidationAction implements ValidationAction {
 
     private static final String NO_BEAN_CLASS_WARNING_MESSAGE = "%s: Plugin definition file %s defines a bean but the implementation class '%s' was not found in the jar.";
     private static final String NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE = "%s: Plugin definition file %s defines a bean but the class attribute is missing.";
@@ -37,42 +51,136 @@ public class PluginDefinitionValidationAction implements Action<Task> {
     private static final String NO_DEFINITION_WARNING_MESSAGE = "%s: No valid plugin definition files were found in META-INF";
 
     private final ValidationMode mode;
-    private final List<PluginDefinition> definitions;
-    private final Set<String> classes;
-    private boolean warningShown;
+    private final String jarPath;
+    private final String definitionPattern;
 
-    public PluginDefinitionValidationAction(ValidationMode mode, List<PluginDefinition> definitions, Set<String> classes) {
-        this.mode = mode;
-        this.definitions = definitions;
-        this.classes = classes;
-        this.warningShown = false;
+    public PluginDefinitionValidationAction(String path, String pattern) {
+        this.jarPath = requireNonEmpty(path) + "/";
+        this.definitionPattern = pattern;
+        this.mode = ValidationMode.WARN;
+    }
+
+    private String requireNonEmpty(String path) {
+        Objects.requireNonNull(path);
+        if (path.isEmpty()) {
+            throw new IllegalArgumentException("Path cannot be empty");
+        }
+        return path;
     }
 
     @Override
-    public void execute(Task task) {
+    public void execute(ValidatePlugin task) {
         if (mode.equals(IGNORE)) {
             return;
         }
 
-        if (definitions.isEmpty()) {
+        File file = task.getInputFile().get().getAsFile();
+        Set<String> classes = getClasses(file);
+        List<PluginDefinition> definitions1 = getDefinitions(file);
+        if (definitions1.isEmpty()) {
             report(task, String.format(NO_DEFINITION_WARNING_MESSAGE, task.getPath()));
         } else {
-            for (PluginDefinition definition : definitions) {
-                validateDefinition(definition, task);
-            }
-        }
-
-        if (mode.equals(FAIL) && warningShown) {
-            throw new GradleException("Plugin definition validation failed");
+            definitions1.forEach(definition -> validateDefinition(definition, classes, task));
         }
     }
 
-    private void validateDefinition(PluginDefinition definition, Task task) {
-        Object value = task.getInputs().getProperties().getOrDefault(GRADLE_OFFLINE, false);
-        boolean offline = Boolean.parseBoolean(value.toString());
+    private Set<String> getClasses(File plugin) {
+        try (ZipFile zipFile = new ZipFile(plugin)) {
+            return zipFile.stream()
+                .filter(entry -> matchesJar(entry.getName()))
+                .flatMap(entry -> collectClasses(zipFile, entry).stream())
+                .collect(Collectors.toSet());
+        }
+        catch (IOException e) {
+            throw new GradleException("Failure reading plugin archive", e);
+        }
+    }
+
+    private Set<String> collectClasses(ZipFile file, ZipEntry entry) {
+        Set<String> cls = new HashSet<>();
+        try (JarInputStream jis = new JarInputStream(file.getInputStream(entry))) {
+            JarEntry jarEntry = jis.getNextJarEntry();
+            while (jarEntry != null) {
+                if (jarEntry.getName().endsWith(".class")) {
+                    cls.add(jarEntry.getName());
+                }
+                jarEntry = jis.getNextJarEntry();
+            }
+        }
+        catch (IOException e) {
+            throw new GradleException("Failure reading jar file: " + entry.getName());
+        }
+        return cls;
+    }
+
+    private List<PluginDefinition> getDefinitions(File plugin) {
+        try (ZipFile zipFile = new ZipFile(plugin)) {
+            return zipFile.stream()
+                .filter(entry -> matchesJar(entry.getName()))
+                .flatMap(entry -> collectDefinitions(zipFile, entry).stream())
+                .collect(Collectors.toList());
+        }
+        catch (IOException e) {
+            throw new GradleException("Failure reading plugin archive", e);
+        }
+    }
+
+    private boolean matchesJar(String name) {
+        return name.startsWith(jarPath) && name.endsWith(".jar");
+    }
+
+    private List<PluginDefinition> collectDefinitions(ZipFile file, ZipEntry entry) {
+        List<PluginDefinition> definitions = new ArrayList<>();
+        try (JarInputStream jis = new JarInputStream(file.getInputStream(entry))) {
+            JarEntry jarEntry = jis.getNextJarEntry();
+            while (jarEntry != null) {
+                if (jarEntry.getName().matches(definitionPattern)) {
+                    String sourceName = extractName(entry.getName());
+                    String definitionName = jarEntry.getName().substring("META-INF/".length());
+                    List<PluginBean> beans = getBeans(jis, false);
+                    PluginDefinition definition = new PluginDefinition(sourceName, definitionName, beans);
+                    definitions.add(definition);
+                }
+                jarEntry = jis.getNextJarEntry();
+            }
+        }
+        catch (IOException e) {
+            throw new GradleException("Failure reading jar file: " + entry.getName());
+        }
+        return definitions;
+    }
+
+    private String extractName(String name) {
+        int index = name.lastIndexOf('/');
+        return index == -1 ? name : name.substring(index);
+    }
+
+    public List<PluginBean> getBeans(InputStream inputStream, boolean offline) throws IOException {
+        XmlParser parser = ValidationSupport.createXmlParser(offline);
+        try {
+            String contents = new BufferedReader(
+                new InputStreamReader(inputStream, StandardCharsets.UTF_8))
+                .lines()
+                .collect(Collectors.joining("\n"));
+            Node beans = parser.parse(new StringReader(contents));
+            return ((List<Node>) beans.get("bean")).stream()
+                .map(this::createPluginBean)
+                .collect(Collectors.toList());
+        }
+        catch (SAXException e) {
+            throw new GradleException("Failure parsing bean definition file", e);
+        }
+    }
+
+    private PluginBean createPluginBean(Node node) {
+        return new PluginBean((String) node.attribute("id"), (String) node.attribute("class"));
+    }
+
+
+    private void validateDefinition(PluginDefinition definition, Set<String> classes, ValidatePlugin task) {
         List<PluginBean> beans;
         try {
-            beans = definition.getBeans(offline);
+            beans = definition.getBeans();
         }
         catch (IOException e) {
             report(task, String.format(NO_BEAN_CLASSES_NON_PARSED_WARNING_MESSAGE, task.getPath(), definition.getName(), e.getMessage()), e);
@@ -96,8 +204,7 @@ public class PluginDefinitionValidationAction implements Action<Task> {
         }
     }
 
-    private void report(Task task, String message, Object... objects) {
-        task.getLogger().warn(message, objects);
-        warningShown = true;
+    private void report(ValidatePlugin task, String message, Object... objects) {
+        task.getProblems().add(message);
     }
 }
