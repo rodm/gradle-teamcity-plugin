@@ -53,6 +53,7 @@ public class PluginDefinitionValidationAction implements ValidationAction {
     private final ValidationMode mode;
     private final String jarPath;
     private final String definitionPattern;
+    private final List<String> problems = new ArrayList<>();
 
     public PluginDefinitionValidationAction(String path, String pattern) {
         this.jarPath = requireNonEmpty(path) + "/";
@@ -76,11 +77,14 @@ public class PluginDefinitionValidationAction implements ValidationAction {
 
         File file = task.getInputFile().get().getAsFile();
         Set<String> classes = getClasses(file);
-        List<PluginDefinition> definitions1 = getDefinitions(file);
-        if (definitions1.isEmpty()) {
-            report(task, String.format(NO_DEFINITION_WARNING_MESSAGE, task.getPath()));
+        List<PluginDefinition> definitions = getDefinitions(file);
+        if (definitions.isEmpty()) {
+            report(String.format(NO_DEFINITION_WARNING_MESSAGE, task.getPath()));
         } else {
-            definitions1.forEach(definition -> validateDefinition(definition, classes, task));
+            definitions.forEach(definition -> validateDefinition(definition, classes, task.getPath()));
+        }
+        if (!problems.isEmpty()) {
+            task.getProblems().addAll(problems);
         }
     }
 
@@ -176,35 +180,34 @@ public class PluginDefinitionValidationAction implements ValidationAction {
         return new PluginBean((String) node.attribute("id"), (String) node.attribute("class"));
     }
 
-
-    private void validateDefinition(PluginDefinition definition, Set<String> classes, ValidatePlugin task) {
+    private void validateDefinition(PluginDefinition definition, Set<String> classes, String taskPath) {
         List<PluginBean> beans;
         try {
             beans = definition.getBeans();
         }
         catch (IOException e) {
-            report(task, String.format(NO_BEAN_CLASSES_NON_PARSED_WARNING_MESSAGE, task.getPath(), definition.getName(), e.getMessage()), e);
+            report(String.format(NO_BEAN_CLASSES_NON_PARSED_WARNING_MESSAGE, taskPath, definition.getName(), e.getMessage()), e);
             return;
         }
 
         if (beans.isEmpty()) {
-            report(task, String.format(NO_BEAN_CLASSES_WARNING_MESSAGE, task.getPath(), definition.getName()));
+            report(String.format(NO_BEAN_CLASSES_WARNING_MESSAGE, taskPath, definition.getName()));
         } else {
             for (PluginBean bean : beans) {
                 String className = bean.getClassName();
                 if (className == null) {
-                    report(task, String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE, task.getPath(), definition.getName()));
+                    report(String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE, taskPath, definition.getName()));
                 } else {
                     String fqcn = className.replace(".", "/") + ".class";
                     if (!classes.contains(fqcn)) {
-                        report(task, String.format(NO_BEAN_CLASS_WARNING_MESSAGE, task.getPath(), definition.getName(), className));
+                        report(String.format(NO_BEAN_CLASS_WARNING_MESSAGE, taskPath, definition.getName(), className));
                     }
                 }
             }
         }
     }
 
-    private void report(ValidatePlugin task, String message, Object... objects) {
-        task.getProblems().add(message);
+    private void report(String message, Object... objects) {
+        problems.add(message);
     }
 }

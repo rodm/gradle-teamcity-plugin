@@ -18,7 +18,6 @@ package com.github.rodm.teamcity.internal;
 import com.github.rodm.teamcity.tasks.ValidatePlugin;
 import groovy.namespace.QName;
 import groovy.util.NodeList;
-import org.gradle.api.GradleException;
 import groovy.util.Node;
 import groovy.xml.XmlParser;
 import org.xml.sax.SAXException;
@@ -26,12 +25,16 @@ import org.xml.sax.SAXException;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public class PluginDescriptorContentsValidationAction implements ValidationAction {
 
     private static final String EMPTY_VALUE_WARNING_MESSAGE = "Plugin descriptor value for %s must not be empty.";
+
+    private final List<String> problems = new ArrayList<>();
 
     @Override
     public void execute(ValidatePlugin task) {
@@ -41,36 +44,39 @@ public class PluginDescriptorContentsValidationAction implements ValidationActio
 
             NodeList name = info.getAt("name");
             if (name.text().trim().isEmpty()) {
-                task.getProblems().add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "name"));
+                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "name"));
             }
             NodeList display = info.getAt("display-name");
             if (display.text().trim().isEmpty()) {
-                task.getProblems().add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "display name"));
+                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "display name"));
             }
             NodeList version = info.getAt("version");
             if (version.text().trim().isEmpty()) {
-                task.getProblems().add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "version"));
+                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "version"));
             }
 
             NodeList vendor = info.getAt("vendor");
             NodeList vendorName = vendor.getAt("name");
             if (vendorName.text().trim().isEmpty()) {
-                task.getProblems().add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "vendor name"));
+                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "vendor name"));
             }
 
             NodeList description = info.getAt("description");
             if (description.text().trim().isEmpty()) {
-                task.getProblems().add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "description"));
+                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "description"));
             }
 
             NodeList vendorUrl = vendor.getAt("url");
             if (vendorUrl.text().trim().isEmpty()) {
-                task.getProblems().add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "vendor url"));
+                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "vendor url"));
             }
+        }
+        if (!problems.isEmpty()) {
+            task.getProblems().addAll(problems);
         }
     }
 
-    private static Node getDescriptorNode(ValidatePlugin task) {
+    private Node getDescriptorNode(ValidatePlugin task) {
         try (ZipFile pluginFile = new ZipFile(task.getInputFile().get().getAsFile())) {
             ZipEntry descriptorEntry = pluginFile.getEntry("teamcity-plugin.xml");
             if (descriptorEntry == null) {
@@ -82,7 +88,8 @@ public class PluginDescriptorContentsValidationAction implements ValidationActio
             }
         }
         catch (IOException | SAXException e) {
-            throw new GradleException("Failure parsing descriptor", e);
+            problems.add("Error reading plugin descriptor: " + e.getMessage());
+            return null;
         }
     }
 }

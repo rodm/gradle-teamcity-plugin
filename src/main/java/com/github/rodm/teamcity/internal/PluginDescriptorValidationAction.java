@@ -16,7 +16,6 @@
 package com.github.rodm.teamcity.internal;
 
 import com.github.rodm.teamcity.tasks.ValidatePlugin;
-import org.gradle.api.GradleException;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXNotRecognizedException;
 import org.xml.sax.SAXNotSupportedException;
@@ -30,12 +29,16 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 
 public class PluginDescriptorValidationAction implements ValidationAction {
 
     private final String name;
+
+    private final List<String> problems = new ArrayList<>();
 
     public PluginDescriptorValidationAction(String name) {
         this.name = name;
@@ -46,23 +49,26 @@ public class PluginDescriptorValidationAction implements ValidationAction {
         try (JarFile jarFile = new JarFile(task.getInputFile().get().getAsFile())) {
             ZipEntry entry = jarFile.getEntry("teamcity-plugin.xml");
             if (entry == null) {
-                task.getProblems().add("Missing plugin descriptor");
-                return;
-            }
-            try (Reader reader = new InputStreamReader(jarFile.getInputStream(entry))) {
-                SchemaFactory factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
-                setProperty(factory, XMLConstants.ACCESS_EXTERNAL_SCHEMA);
-                setProperty(factory, XMLConstants.ACCESS_EXTERNAL_DTD);
-                URL url = this.getClass().getResource("/schema/" + name);
-                Schema schema = factory.newSchema(url);
-                Validator validator = schema.newValidator();
-                PluginDescriptorErrorHandler errorHandler = new PluginDescriptorErrorHandler(task);
-                validator.setErrorHandler(errorHandler);
-                validator.validate(new StreamSource(reader));
+                problems.add("Missing plugin descriptor");
+            } else {
+                try (Reader reader = new InputStreamReader(jarFile.getInputStream(entry))) {
+                    SchemaFactory factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
+                    setProperty(factory, XMLConstants.ACCESS_EXTERNAL_SCHEMA);
+                    setProperty(factory, XMLConstants.ACCESS_EXTERNAL_DTD);
+                    URL url = this.getClass().getResource("/schema/" + name);
+                    Schema schema = factory.newSchema(url);
+                    Validator validator = schema.newValidator();
+                    PluginDescriptorErrorHandler errorHandler = new PluginDescriptorErrorHandler(problems);
+                    validator.setErrorHandler(errorHandler);
+                    validator.validate(new StreamSource(reader));
+                }
             }
         }
         catch (IOException | SAXException e) {
-            throw new GradleException("Failure validating descriptor", e);
+            problems.add("Error validating plugin descriptor: " + e.getMessage());
+        }
+        if (!problems.isEmpty()) {
+            task.getProblems().addAll(problems);
         }
     }
 

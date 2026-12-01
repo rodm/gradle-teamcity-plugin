@@ -15,17 +15,18 @@
  */
 package com.github.rodm.teamcity.internal;
 
-import com.github.rodm.teamcity.tasks.ValidatePlugin;
 import org.xml.sax.ErrorHandler;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
 
+import java.util.List;
+
 public class PluginDescriptorErrorHandler implements ErrorHandler {
 
-    private final ValidatePlugin task;
+    private final List<String> problems;
 
-    public PluginDescriptorErrorHandler(ValidatePlugin task) {
-        this.task = task;
+    public PluginDescriptorErrorHandler(List<String> problems) {
+        this.problems = problems;
     }
 
     @Override
@@ -44,6 +45,6 @@ public class PluginDescriptorErrorHandler implements ErrorHandler {
     }
 
     private void outputMessage(SAXParseException exception) {
-        task.getProblems().add("Plugin descriptor is invalid: " + exception.getMessage());
+        problems.add("Plugin descriptor is invalid: " + exception.getMessage());
     }
 }

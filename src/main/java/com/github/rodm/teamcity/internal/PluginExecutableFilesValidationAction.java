@@ -18,13 +18,13 @@ package com.github.rodm.teamcity.internal;
 import com.github.rodm.teamcity.tasks.ValidatePlugin;
 import groovy.util.Node;
 import groovy.xml.XmlParser;
-import org.gradle.api.GradleException;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -34,29 +34,35 @@ public class PluginExecutableFilesValidationAction implements ValidationAction {
 
     private static final String MISSING_EXECUTABLE_FILE_WARNING = "Executable file %s is missing.";
 
+    private final List<String> problems = new ArrayList<>();
+
     @Override
     public void execute(ValidatePlugin task) {
         List<String> files = getFiles(task);
         List<String> executableFiles = getExecutableFiles(task);
         for (String executableFile : executableFiles) {
             if (!files.contains(executableFile)) {
-                task.getProblems().add(String.format(MISSING_EXECUTABLE_FILE_WARNING, executableFile));
+                problems.add(String.format(MISSING_EXECUTABLE_FILE_WARNING, executableFile));
             }
+        }
+        if (!problems.isEmpty()) {
+            task.getProblems().addAll(problems);
         }
     }
 
-    public static List<String> getFiles(ValidatePlugin task) {
+    private List<String> getFiles(ValidatePlugin task) {
         try (ZipFile pluginFile = new ZipFile(task.getInputFile().get().getAsFile())) {
             return pluginFile.stream()
                 .map(ZipEntry::getName)
                 .collect(Collectors.toList());
         }
         catch (IOException e) {
-            throw new GradleException("Failure parsing descriptor", e);
+            problems.add("Error reading plugin archive: " + e.getMessage());
+            return Collections.emptyList();
         }
     }
 
-    public static List<String> getExecutableFiles(ValidatePlugin task) {
+    private List<String> getExecutableFiles(ValidatePlugin task) {
         try (ZipFile pluginFile = new ZipFile(task.getInputFile().get().getAsFile())) {
             ZipEntry descriptorEntry = pluginFile.getEntry("teamcity-plugin.xml");
             if (descriptorEntry == null) {
@@ -73,7 +79,8 @@ public class PluginExecutableFilesValidationAction implements ValidationAction {
             }
         }
         catch (IOException | SAXException e) {
-            throw new GradleException("Failure parsing descriptor", e);
+            problems.add("Error reading plugin descriptor: " + e.getMessage());
+            return Collections.emptyList();
         }
     }
 }
