@@ -44,11 +44,11 @@ import static com.github.rodm.teamcity.ValidationMode.IGNORE;
 
 public class PluginDefinitionValidationAction implements ValidationAction {
 
-    private static final String NO_BEAN_CLASS_WARNING_MESSAGE = "%s: Plugin definition file %s defines a bean but the implementation class '%s' was not found in the jar.";
-    private static final String NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE = "%s: Plugin definition file %s defines a bean but the class attribute is missing.";
-    private static final String NO_BEAN_CLASSES_WARNING_MESSAGE = "%s: Plugin definition file %s contains no beans.";
-    private static final String NO_BEAN_CLASSES_NON_PARSED_WARNING_MESSAGE = "%s: Failed to parse plugin definition file %s: %s";
-    private static final String NO_DEFINITION_WARNING_MESSAGE = "%s: No valid plugin definition files were found in META-INF";
+    private static final String NO_BEAN_CLASS_WARNING_MESSAGE = "Plugin definition file %s defines a bean but the implementation class '%s' was not found in the jar.";
+    private static final String NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE = "Plugin definition file %s defines a bean but the class attribute is missing.";
+    private static final String NO_BEAN_CLASSES_WARNING_MESSAGE = "Plugin definition file %s contains no beans.";
+    private static final String NO_BEAN_CLASSES_NON_PARSED_WARNING_MESSAGE = "Failed to parse plugin definition file %s: %s";
+    private static final String NO_DEFINITION_WARNING_MESSAGE = "No valid plugin definition files were found in META-INF";
 
     private final ValidationMode mode;
     private final String jarPath;
@@ -79,9 +79,9 @@ public class PluginDefinitionValidationAction implements ValidationAction {
         Set<String> classes = getClasses(file);
         List<PluginDefinition> definitions = getDefinitions(file);
         if (definitions.isEmpty()) {
-            report(String.format(NO_DEFINITION_WARNING_MESSAGE, task.getPath()));
+            report(String.format(NO_DEFINITION_WARNING_MESSAGE));
         } else {
-            definitions.forEach(definition -> validateDefinition(definition, classes, task.getPath()));
+            definitions.forEach(definition -> validateDefinition(definition, classes));
         }
         if (!problems.isEmpty()) {
             task.getProblems().addAll(problems);
@@ -180,27 +180,27 @@ public class PluginDefinitionValidationAction implements ValidationAction {
         return new PluginBean((String) node.attribute("id"), (String) node.attribute("class"));
     }
 
-    private void validateDefinition(PluginDefinition definition, Set<String> classes, String taskPath) {
+    private void validateDefinition(PluginDefinition definition, Set<String> classes) {
         List<PluginBean> beans;
         try {
             beans = definition.getBeans();
         }
         catch (IOException e) {
-            report(String.format(NO_BEAN_CLASSES_NON_PARSED_WARNING_MESSAGE, taskPath, definition.getName(), e.getMessage()), e);
+            report(String.format(NO_BEAN_CLASSES_NON_PARSED_WARNING_MESSAGE, definition.getName(), e.getMessage()), e);
             return;
         }
 
         if (beans.isEmpty()) {
-            report(String.format(NO_BEAN_CLASSES_WARNING_MESSAGE, taskPath, definition.getName()));
+            report(String.format(NO_BEAN_CLASSES_WARNING_MESSAGE, definition.getName()));
         } else {
             for (PluginBean bean : beans) {
                 String className = bean.getClassName();
                 if (className == null) {
-                    report(String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE, taskPath, definition.getName()));
+                    report(String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE, definition.getName()));
                 } else {
                     String fqcn = className.replace(".", "/") + ".class";
                     if (!classes.contains(fqcn)) {
-                        report(String.format(NO_BEAN_CLASS_WARNING_MESSAGE, taskPath, definition.getName(), className));
+                        report(String.format(NO_BEAN_CLASS_WARNING_MESSAGE, definition.getName(), className));
                     }
                 }
             }
