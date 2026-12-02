@@ -49,6 +49,7 @@ public abstract class ValidatePlugin extends DefaultTask {
 
     public ValidatePlugin() {
         setDescription("Validate TeamCity plugin");
+        onlyIf(task -> getInputFile().get().getAsFile().exists());
         getAllowSnapshots().convention(false);
     }
 
