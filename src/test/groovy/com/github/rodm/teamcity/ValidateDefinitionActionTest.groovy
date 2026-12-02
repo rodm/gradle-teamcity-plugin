@@ -39,7 +39,6 @@ import static com.github.rodm.teamcity.internal.PluginDefinitionValidationAction
 import static com.github.rodm.teamcity.internal.PluginDefinitionValidationAction.NO_BEAN_CLASS_WARNING_MESSAGE
 import static com.github.rodm.teamcity.internal.PluginDefinitionValidationAction.NO_DEFINITION_WARNING_MESSAGE
 import static org.hamcrest.CoreMatchers.containsString
-import static org.hamcrest.CoreMatchers.equalTo
 import static org.hamcrest.CoreMatchers.not
 import static org.hamcrest.MatcherAssert.assertThat
 import static org.hamcrest.Matchers.hasItem
@@ -87,7 +86,7 @@ class ValidateDefinitionActionTest {
         ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(archive))
         Path base = archive.toPath().parent
         for (File file : files) {
-            String path = base.relativize(file.toPath())
+            String path = base.relativize(file.toPath()).toString().replace('\\', '/')
             String name = path.endsWith(".jar") ? jarPath + "/" + path : path
             zos.putNextEntry(new ZipEntry(name))
             file.withInputStream { input ->
@@ -102,7 +101,7 @@ class ValidateDefinitionActionTest {
         Path base = archive.toPath().parent
         try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(archive))) {
             for (File file : files) {
-                String path = base.relativize(file.toPath())
+                String path = base.relativize(file.toPath()).toString().replace('\\', '/')
                 jos.putNextEntry(new JarEntry(path))
                 file.withInputStream { input ->
                     jos << input
