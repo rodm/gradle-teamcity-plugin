@@ -16,7 +16,6 @@
 package com.github.rodm.teamcity
 
 import org.gradle.testkit.runner.BuildResult
-import org.gradle.util.GradleVersion
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -87,6 +86,13 @@ class AgentPluginFunctionalTest extends FunctionalTestCase {
 
     static final String NO_BEAN_CLASS_WARNING = NO_BEAN_CLASS_WARNING_MESSAGE.substring(4)
 
+    private File reportFile
+
+    @BeforeEach
+    void configure() {
+        reportFile = testProjectDir.resolve('build/reports/plugin-development/validation-report.txt').toFile()
+    }
+
     @Test
     void agentPluginBuildAndPackage() {
         buildFile << BUILD_SCRIPT_WITH_INLINE_DESCRIPTOR
@@ -114,7 +120,7 @@ class AgentPluginFunctionalTest extends FunctionalTestCase {
         assertThat(result.task(":generateAgentDescriptor").getOutcome(), is(SKIPPED))
         assertThat(result.task(":processAgentDescriptor").getOutcome(), is(SUCCESS))
         assertThat(result.task(":agentPlugin").getOutcome(), is(SUCCESS))
-        assertThat(result.getOutput(), not(containsString("Plugin descriptor is invalid")))
+        assertThat(reportFile.text, not(containsString("Plugin descriptor is invalid")))
     }
 
     @Test
@@ -141,7 +147,8 @@ class AgentPluginFunctionalTest extends FunctionalTestCase {
 
         BuildResult result = executeBuild()
 
-        assertThat(result.getOutput(), containsString("Plugin descriptor is invalid"))
+        assertThat(result.getOutput(), containsString('Plugin validation finished with warnings'))
+        assertThat(reportFile.text, containsString("Plugin descriptor is invalid"))
     }
 
     @Test
@@ -152,9 +159,9 @@ class AgentPluginFunctionalTest extends FunctionalTestCase {
         File definitionFile = new File(metaInfDir, 'build-agent-plugin-example.xml')
         definitionFile << '<beans></beans>'
 
-        BuildResult result = executeBuild()
+        executeBuild()
 
-        assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
     }
 
     @Test
@@ -163,7 +170,8 @@ class AgentPluginFunctionalTest extends FunctionalTestCase {
 
         BuildResult result = executeBuild()
 
-        assertThat(result.getOutput(), containsString(NO_DEFINITION_WARNING))
+        assertThat(result.getOutput(), containsString('Plugin validation finished with warnings'))
+        assertThat(reportFile.text, containsString(NO_DEFINITION_WARNING))
     }
 
     @Test
@@ -182,10 +190,10 @@ class AgentPluginFunctionalTest extends FunctionalTestCase {
         File definitionFile = new File(metaInfDir, 'build-agent-plugin-test.xml')
         definitionFile << PLUGIN_DEFINITION_FILE
 
-        BuildResult result = executeBuild()
+        executeBuild()
 
-        assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
-        assertThat(result.getOutput(), not(containsString('but the implementation class example.ExampleBuildFeature was not found in the jar')))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString('but the implementation class example.ExampleBuildFeature was not found in the jar')))
     }
 
     @Test
@@ -198,9 +206,10 @@ class AgentPluginFunctionalTest extends FunctionalTestCase {
 
         BuildResult result = executeBuild()
 
-        assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(result.getOutput(), containsString('Plugin validation finished with warnings'))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
         String expectedWarning = String.format(NO_BEAN_CLASS_WARNING, 'build-agent-plugin-test.xml', 'example.ExampleBuildFeature')
-        assertThat(result.getOutput(), containsString(expectedWarning))
+        assertThat(reportFile.text, containsString(expectedWarning))
     }
 
     @Test
@@ -224,10 +233,10 @@ class AgentPluginFunctionalTest extends FunctionalTestCase {
             </beans>
         """
 
-        BuildResult result = executeBuild()
+        executeBuild()
 
-        assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
-        assertThat(result.getOutput(), not(containsString('but the implementation class example.ExampleBuildFeature was not found in the jar')))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString('but the implementation class example.ExampleBuildFeature was not found in the jar')))
     }
 
     @Test

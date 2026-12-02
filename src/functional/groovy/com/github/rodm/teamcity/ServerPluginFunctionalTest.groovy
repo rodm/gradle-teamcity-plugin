@@ -16,7 +16,6 @@
 package com.github.rodm.teamcity
 
 import org.gradle.testkit.runner.BuildResult
-import org.gradle.util.GradleVersion
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -94,6 +93,13 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
 
     static final String NO_BEAN_CLASS_WARNING = NO_BEAN_CLASS_WARNING_MESSAGE.substring(4)
 
+    private File reportFile
+
+    @BeforeEach
+    void configure() {
+        reportFile = testProjectDir.resolve('build/reports/plugin-development/validation-report.txt').toFile()
+    }
+
     @Test
     void serverPluginBuildAndPackage() {
         buildFile << BUILD_SCRIPT_WITH_INLINE_DESCRIPTOR
@@ -122,7 +128,7 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
         assertThat(result.task(":generateServerDescriptor").getOutcome(), is(SKIPPED))
         assertThat(result.task(":processServerDescriptor").getOutcome(), is(SUCCESS))
         assertThat(result.task(":serverPlugin").getOutcome(), is(SUCCESS))
-        assertThat(result.getOutput(), not(containsString("Plugin descriptor is invalid")))
+        assertThat(reportFile.text, not(containsString("Plugin descriptor is invalid")))
     }
 
     @Test
@@ -133,18 +139,18 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
         File definitionFile = new File(metaInfDir, 'build-server-plugin-example.xml')
         definitionFile << '<beans></beans>'
 
-        BuildResult result = executeBuild()
+        executeBuild()
 
-        assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
     }
 
     @Test
     void serverPluginWarnsAboutMissingDefinitionFile() {
         buildFile << BUILD_SCRIPT_WITH_INLINE_DESCRIPTOR
 
-        BuildResult result = executeBuild()
+        executeBuild()
 
-        assertThat(result.getOutput(), containsString(NO_DEFINITION_WARNING))
+        assertThat(reportFile.text, containsString(NO_DEFINITION_WARNING))
     }
 
     @Test
@@ -163,10 +169,10 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
         File definitionFile = new File(metaInfDir, 'build-server-plugin-test.xml')
         definitionFile << PLUGIN_DEFINITION_FILE
 
-        BuildResult result = executeBuild()
+        executeBuild()
 
-        assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
-        assertThat(result.getOutput(), not(containsString('but the implementation class example.ExampleServerPlugin was not found in the jar')))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString('but the implementation class example.ExampleServerPlugin was not found in the jar')))
     }
 
     @Test
@@ -177,11 +183,11 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
         File definitionFile = new File(metaInfDir, 'build-server-plugin-test.xml')
         definitionFile << PLUGIN_DEFINITION_FILE
 
-        BuildResult result = executeBuild()
+        executeBuild()
 
-        assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
         String expectedWarning = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin-test.xml', 'example.ExampleServerPlugin')
-        assertThat(result.getOutput(), containsString(expectedWarning))
+        assertThat(reportFile.text, containsString(expectedWarning))
     }
 
     @Test
@@ -205,10 +211,10 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
             </beans>
         """
 
-        BuildResult result = executeBuild()
+        executeBuild()
 
-        assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
-        assertThat(result.getOutput(), not(containsString('but the implementation class example.ExampleServerPlugin was not found in the jar')))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString('but the implementation class example.ExampleServerPlugin was not found in the jar')))
     }
 
     @Test
@@ -238,7 +244,8 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
 
         BuildResult result = executeBuild()
 
-        assertThat(result.getOutput(), containsString("Plugin descriptor is invalid"))
+        assertThat(result.getOutput(), containsString('Plugin validation finished with warnings'))
+        assertThat(reportFile.text, containsString("Plugin descriptor is invalid"))
     }
 
     @Test
