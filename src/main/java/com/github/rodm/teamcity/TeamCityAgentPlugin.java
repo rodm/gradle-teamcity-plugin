@@ -51,7 +51,7 @@ import static org.gradle.language.base.plugins.LifecycleBasePlugin.CHECK_TASK_NA
 
 public class TeamCityAgentPlugin implements Plugin<Project> {
 
-    public static final String PLUGIN_DEFINITION_PATTERN = "META-INF/build-agent-plugin*.xml";
+    public static final String PLUGIN_DEFINITION_PATTERN = "META-INF/build-agent-plugin.*.xml";
 
     public static final String AGENT_PLUGIN_DESCRIPTOR_DIR = PLUGIN_DESCRIPTOR_DIR + "/agent";
 
