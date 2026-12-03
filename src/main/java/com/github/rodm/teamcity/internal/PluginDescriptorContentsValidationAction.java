@@ -41,38 +41,24 @@ public class PluginDescriptorContentsValidationAction implements ValidationActio
         Node descriptor = getDescriptorNode(task);
         if (descriptor != null) {
             NodeList info = descriptor.getAt(QName.valueOf("info"));
-
-            NodeList name = info.getAt("name");
-            if (name.text().trim().isEmpty()) {
-                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "name"));
-            }
-            NodeList display = info.getAt("display-name");
-            if (display.text().trim().isEmpty()) {
-                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "display name"));
-            }
-            NodeList version = info.getAt("version");
-            if (version.text().trim().isEmpty()) {
-                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "version"));
-            }
+            checkNotEmpty(info, "name", "name");
+            checkNotEmpty(info, "display-name", "display name");
+            checkNotEmpty(info, "version", "version");
+            checkNotEmpty(info, "description", "description");
 
             NodeList vendor = info.getAt("vendor");
-            NodeList vendorName = vendor.getAt("name");
-            if (vendorName.text().trim().isEmpty()) {
-                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "vendor name"));
-            }
-
-            NodeList description = info.getAt("description");
-            if (description.text().trim().isEmpty()) {
-                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "description"));
-            }
-
-            NodeList vendorUrl = vendor.getAt("url");
-            if (vendorUrl.text().trim().isEmpty()) {
-                problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, "vendor url"));
-            }
+            checkNotEmpty(vendor, "name", "vendor name");
+            checkNotEmpty(vendor, "url", "vendor url");
         }
         if (!problems.isEmpty()) {
             task.getProblems().addAll(problems);
+        }
+    }
+
+    private void checkNotEmpty(NodeList nodeList, String name, String description) {
+        NodeList property = nodeList.getAt(name);
+        if (property.text().trim().isEmpty()) {
+            problems.add(String.format(EMPTY_VALUE_WARNING_MESSAGE, description));
         }
     }
 
