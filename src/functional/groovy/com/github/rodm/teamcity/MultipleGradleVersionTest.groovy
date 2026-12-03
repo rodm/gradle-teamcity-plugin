@@ -40,8 +40,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue
 
 class MultipleGradleVersionTest extends FunctionalTestCase {
 
-    static final String NO_DEFINITION_WARNING = NO_DEFINITION_WARNING_MESSAGE.substring(4)
-
     @SuppressWarnings('unused')
     static List<String> gradleVersions() {
         return [
@@ -236,11 +234,12 @@ class MultipleGradleVersionTest extends FunctionalTestCase {
             checkBuild(result)
         }
 
+        @SuppressWarnings('GroovyAccessibility')
         private void checkBuild(BuildResult result) {
             assertThat(result.task(":agent:agentPlugin").getOutcome(), is(SUCCESS))
             assertThat(result.task(":serverPlugin").getOutcome(), is(SUCCESS))
 
-            assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING)))
+            assertThat(result.getOutput(), not(containsString(NO_DEFINITION_WARNING_MESSAGE)))
             assertThat(result.getOutput(), not(containsString('but the implementation class')))
             assertThat(result.getOutput(), not(containsString('archiveName property has been deprecated.')))
 

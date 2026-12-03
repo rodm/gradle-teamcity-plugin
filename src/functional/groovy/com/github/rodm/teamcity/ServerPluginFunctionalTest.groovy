@@ -35,6 +35,7 @@ import static org.hamcrest.CoreMatchers.containsString
 import static org.hamcrest.CoreMatchers.is
 import static org.hamcrest.CoreMatchers.not
 
+@SuppressWarnings('GroovyAccessibility')
 class ServerPluginFunctionalTest extends FunctionalTestCase {
 
     static final String BUILD_SCRIPT_WITH_INLINE_DESCRIPTOR = """
@@ -89,10 +90,6 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
         </beans>
     """
 
-    static final String NO_DEFINITION_WARNING = NO_DEFINITION_WARNING_MESSAGE.substring(4)
-
-    static final String NO_BEAN_CLASS_WARNING = NO_BEAN_CLASS_WARNING_MESSAGE.substring(4)
-
     private File reportFile
 
     @BeforeEach
@@ -141,7 +138,7 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
 
         executeBuild()
 
-        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING_MESSAGE)))
     }
 
     @Test
@@ -150,7 +147,7 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
 
         executeBuild()
 
-        assertThat(reportFile.text, containsString(NO_DEFINITION_WARNING))
+        assertThat(reportFile.text, containsString(NO_DEFINITION_WARNING_MESSAGE))
     }
 
     @Test
@@ -171,7 +168,7 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
 
         executeBuild()
 
-        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING_MESSAGE)))
         assertThat(reportFile.text, not(containsString('but the implementation class example.ExampleServerPlugin was not found in the jar')))
     }
 
@@ -185,8 +182,8 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
 
         executeBuild()
 
-        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
-        String expectedWarning = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin-test.xml', 'example.ExampleServerPlugin')
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING_MESSAGE)))
+        String expectedWarning = String.format(NO_BEAN_CLASS_WARNING_MESSAGE, 'build-server-plugin-test.xml', 'example.ExampleServerPlugin')
         assertThat(reportFile.text, containsString(expectedWarning))
     }
 
@@ -213,7 +210,7 @@ class ServerPluginFunctionalTest extends FunctionalTestCase {
 
         executeBuild()
 
-        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING)))
+        assertThat(reportFile.text, not(containsString(NO_DEFINITION_WARNING_MESSAGE)))
         assertThat(reportFile.text, not(containsString('but the implementation class example.ExampleServerPlugin was not found in the jar')))
     }
 

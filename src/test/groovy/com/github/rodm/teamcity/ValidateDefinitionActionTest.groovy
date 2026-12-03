@@ -16,7 +16,6 @@
 
 package com.github.rodm.teamcity
 
-
 import com.github.rodm.teamcity.internal.PluginDefinitionValidationAction
 import com.github.rodm.teamcity.tasks.ValidatePlugin
 import org.gradle.api.Action
@@ -68,11 +67,6 @@ class ValidateDefinitionActionTest {
 
     private static final String SERVER_DEFINITION_PATTERN = 'META-INF/build-server-plugin.*.xml'
     private static final String AGENT_DEFINITION_PATTERN = 'META-INF/build-agent-plugin.*.xml'
-
-    private static final String NO_DEFINITION_WARNING = NO_DEFINITION_WARNING_MESSAGE.substring(4)
-    private static final String NO_BEAN_CLASS_WARNING = NO_BEAN_CLASS_WARNING_MESSAGE.substring(4)
-    private static final String NO_BEAN_CLASSES_WARNING = NO_BEAN_CLASSES_WARNING_MESSAGE.substring(4)
-    private static final String NO_BEAN_CLASS_ATTRIBUTE_WARNING = NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE.substring(4)
 
     @TempDir
     File projectDir
@@ -146,7 +140,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            assertThat(validateTask.problems, hasItem(containsString(NO_DEFINITION_WARNING)))
+            assertThat(validateTask.problems, hasItem(containsString(NO_DEFINITION_WARNING_MESSAGE)))
         }
 
         @Test
@@ -159,7 +153,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            assertThat(validateTask.problems, not(hasItem(containsString(NO_DEFINITION_WARNING))))
+            assertThat(validateTask.problems, not(hasItem(containsString(NO_DEFINITION_WARNING_MESSAGE))))
         }
 
         @Test
@@ -172,7 +166,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            String expectedMessage = String.format(NO_BEAN_CLASSES_WARNING, 'build-server-plugin.xml')
+            String expectedMessage = String.format(NO_BEAN_CLASSES_WARNING_MESSAGE, 'build-server-plugin.xml')
             assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
         }
 
@@ -186,7 +180,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin.xml', 'example.Plugin')
+            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING_MESSAGE, 'build-server-plugin.xml', 'example.Plugin')
             assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
         }
 
@@ -201,7 +195,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin.xml', 'example.Plugin')
+            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING_MESSAGE, 'build-server-plugin.xml', 'example.Plugin')
             assertThat(validateTask.problems, not(hasItem(containsString(expectedMessage))))
         }
 
@@ -215,7 +209,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            String expectedMessage = String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING, 'build-server-plugin.xml')
+            String expectedMessage = String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE, 'build-server-plugin.xml')
             assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
         }
     }
@@ -240,7 +234,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            assertThat(validateTask.problems, hasItem(containsString(NO_DEFINITION_WARNING)))
+            assertThat(validateTask.problems, hasItem(containsString(NO_DEFINITION_WARNING_MESSAGE)))
         }
 
         @Test
@@ -253,7 +247,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            assertThat(validateTask.problems, not(hasItem(containsString(NO_DEFINITION_WARNING))))
+            assertThat(validateTask.problems, not(hasItem(containsString(NO_DEFINITION_WARNING_MESSAGE))))
         }
 
         @Test
@@ -266,7 +260,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            String expectedMessage = String.format(NO_BEAN_CLASSES_WARNING, 'build-agent-plugin.xml')
+            String expectedMessage = String.format(NO_BEAN_CLASSES_WARNING_MESSAGE, 'build-agent-plugin.xml')
             assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
         }
 
@@ -280,7 +274,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-agent-plugin.xml', 'example.Plugin')
+            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING_MESSAGE, 'build-agent-plugin.xml', 'example.Plugin')
             assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
         }
 
@@ -295,7 +289,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING, 'build-server-plugin.xml', 'example.Plugin')
+            String expectedMessage = String.format(NO_BEAN_CLASS_WARNING_MESSAGE, 'build-server-plugin.xml', 'example.Plugin')
             assertThat(validateTask.problems, not(hasItem(containsString(expectedMessage))))
         }
 
@@ -309,7 +303,7 @@ class ValidateDefinitionActionTest {
 
             validationAction.execute(validateTask)
 
-            String expectedMessage = String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING, 'build-agent-plugin.xml')
+            String expectedMessage = String.format(NO_BEAN_CLASS_ATTRIBUTE_WARNING_MESSAGE, 'build-agent-plugin.xml')
             assertThat(validateTask.problems, hasItem(containsString(expectedMessage)))
         }
     }
